@@ -10,3 +10,17 @@ Thumbs.db
 /scene_*.json
 /preview*.png
 /bundle
+poki.zip
+release/wasm-web/BridgeMad/archive/archive_files.json
+release/wasm-web/BridgeMad/archive/game0.arcd
+release/wasm-web/BridgeMad/archive/game0.arci
+release/wasm-web/BridgeMad/archive/game0.dmanifest
+release/wasm-web/BridgeMad/archive/game1.arcd
+release/wasm-web/build_input_data.json
+poki.zip
+release/wasm-web/BridgeMad/archive/archive_files.json
+release/wasm-web/BridgeMad/archive/game0.arcd
+release/wasm-web/BridgeMad/archive/game0.arci
+release/wasm-web/BridgeMad/archive/game0.dmanifest
+release/wasm-web/BridgeMad/archive/game1.arcd
+release/wasm-web/build_input_data.json
