@@ -7,6 +7,7 @@
 --   erased {}                 drive_started {vehicle}  drive_stopped {}             beam_broken {x, y, mat}
 --   portal {x, y}             bounce {}                boost {}                     run_finished {won, reason}
 --   result {...}              state {state}            vehicle_changed {vehicle}    budget_bonus {budget}
+--   coin {x, y, n, total}     plan {}                  mission_ready {id, cash}         achievement {id, icon}
 local levels = require("game.levels.levels")
 local materials = require("game.config.materials")
 local vehicles = require("game.config.vehicles")
@@ -16,6 +17,9 @@ local Blueprint = require("game.bridge.blueprint")
 local Run = require("game.core.run")
 local progress = require("game.core.progress")
 local achievements = require("game.core.achievements")
+local economy = require("game.config.economy")
+local missions = require("game.core.missions")
+local daily = require("game.core.daily")
 local events = require("game.core.events")
 
 local M = {}
@@ -40,6 +44,8 @@ M.hint_used = false
 M.guide = false          -- dashed brace hint, unlocked by repeated failure on levels 3-5
 M.tutorial = false       -- first-level onboarding (dashed plan + HUD instructions)
 M.budget_bonus = false
+M.plan = false           -- the whole reference bridge as a dashed plan (chosen in the hint popup)
+M.challenge = false      -- today's tight-budget level (game/core/daily.lua): own design, own reward
 M.last_broken = {}       -- [beam id] = true: beams that snapped in the previous run
 M.last_peak_stress = {}  -- [beam id] = peak stress of the previous run (0..1+)
 
@@ -82,14 +88,17 @@ function M.set_paused(on)
 end
 
 -- ------------------------------------------------------------------ level
-function M.load_level(index)
+-- `opts.challenge` = play it as the level of the day: the medal price is the whole budget.
+function M.load_level(index, opts)
 	local lvl = levels.get(index)
 	if not lvl then return false end
+	M.challenge = opts ~= nil and opts.challenge == true
 	M.index = index
 	M.level = lvl
 	M.geo = terrain.build(lvl)
 	M.blueprint = Blueprint.new(lvl, M.geo)
-	local saved = progress.design(lvl.id)
+	if M.challenge then M.blueprint.budget = lvl.par or lvl.budget end
+	local saved = progress.design(M.design_key())
 	if saved then M.blueprint:load(saved) end
 	M.run = nil
 	M.result = nil
@@ -100,6 +109,7 @@ function M.load_level(index)
 	M.paused = false
 	M.hint_used = false
 	M.budget_bonus = false
+	M.plan = false
 	M.last_broken = {}
 	M.last_peak_stress = {}
 	-- Never teach on entry: the dashed brace hint is a reaction to repeated failure.
@@ -135,8 +145,18 @@ function M.new_materials()
 	return out
 end
 
+-- The level of the day is built from scratch and must not replace the campaign bridge.
+function M.design_key()
+	return M.challenge and daily.DESIGN_KEY or M.level.id
+end
+
 function M.save_design()
-	if M.level and M.blueprint then progress.save_design(M.level.id, M.blueprint:serialize()) end
+	if M.level and M.blueprint then progress.save_design(M.design_key(), M.blueprint:serialize()) end
+end
+
+-- Starting over from an empty bridge makes it the player's own again (see progress.set_hinted).
+local function forget_hint()
+	if M.blueprint:beam_count() == 0 then progress.set_hinted(M.design_key(), false) end
 end
 
 -- ------------------------------------------------------------------ build mode
@@ -206,6 +226,7 @@ function M.erase_beam(id)
 		M.selected_node = nil
 		M.clear_last_break()
 		if M.hover_beam == id then M.hover_beam = nil end
+		forget_hint()
 		events.emit("erased", {})
 		events.emit("design_changed", {})
 		return true
@@ -216,6 +237,7 @@ end
 function M.undo()
 	if M.state ~= "build" then return false end
 	if M.blueprint:undo() then
+		forget_hint()
 		M.selected_node = nil
 		M.clear_last_break()
 		events.emit("erased", {})
@@ -228,6 +250,7 @@ end
 function M.clear()
 	if M.state ~= "build" then return false end
 	if M.blueprint:remove_all() then
+		forget_hint()
 		M.selected_node = nil
 		M.clear_last_break()
 		events.emit("erased", {})
@@ -320,9 +343,28 @@ function M.apply_hint()
 	M.blueprint.undo_stack = st
 	M.selected_node = nil
 	M.hint_used = true
+	M.plan = false
+	progress.set_hinted(M.design_key(), true)
 	M.clear_last_break()
 	events.emit("hint", {})
 	events.emit("design_changed", {})
+	return true
+end
+
+-- The other half of the hint popup: draw the reference bridge as a dashed plan and let the
+-- player build it (or something better). Stays until the level is left; the medal stays possible.
+function M.show_plan()
+	if not M.level.solution then return false end
+	M.plan = true
+	events.emit("plan", {})
+	events.emit("design_changed", {})
+	return true
+end
+
+-- Give up on a level after many defeats: opens the next one, the stars can be earned later.
+function M.skip_level()
+	if not M.level or M.challenge then return false end
+	progress.skip_level(M.level.id)
 	return true
 end
 
@@ -399,7 +441,11 @@ make_result = function()
 		level_id = M.level.id,
 		level_number = M.level.number,
 		chapter_index = M.level.chapter_index,
-		is_biome_milestone = won and levels.is_block_end(M.level),
+		is_biome_milestone = won and not M.challenge and levels.is_block_end(M.level),
+		challenge = M.challenge,
+		par = M.level.par,
+		coins = run.coin_n,
+		coins_total = #(M.level.coins or {}),
 		time = run.end_time or run.time,
 		broken = run.broken,
 		beams = M.blueprint:beam_count(),
@@ -413,21 +459,36 @@ make_result = function()
 		stunt_cash = won and (run.stunts and run.stunts.cash or 0) or 0,
 	}
 	if won then
-		if M.index == 1 then
+		if M.index == 1 and not M.challenge then
 			progress.set_setting("tutorial_done", true)
 			M.tutorial = false
 		end
 		local rec = progress.record_win(M.level, def.stars, cost, {
 			clean = run.broken == 0, broken = run.broken,
 			stunt_cash = run.stunts and run.stunts.cash or 0,
+			coins = run.coins, vehicle = M.vehicle,
+			no_medal = progress.hinted(M.design_key()) and M.guide_done(),
 		})
 		for k, v in pairs(rec) do res[k] = v end
+		if M.challenge then
+			res.challenge_cash = daily.complete_challenge()
+			res.salary = res.salary + res.challenge_cash
+		end
 	else
 		res.stars = progress.stars(M.level.id)
 		progress.record_fail(M.level)
 		if run.reason ~= "stuck" then progress.bump("crashes") end
 		res.fails = progress.fail_streak(M.level.id)
-		res.can_assist = res.fails >= 3 and not M.budget_bonus
+		-- the help card interrupts the fast retry only on every 3rd defeat in a row, and only when
+		-- it has something to offer; the level of the day is played without help
+		if not M.challenge and res.fails > 0 and res.fails % economy.ASSIST_EVERY == 0 then
+			res.offers = {
+				budget = not M.budget_bonus,
+				plan = M.level.solution ~= nil and not M.plan and not M.hint_used,
+				skip = res.fails >= economy.SKIP_FAILS and res.stars == 0,
+			}
+			res.can_assist = res.offers.budget or res.offers.plan or res.offers.skip
+		end
 	end
 	-- per-run counters for the profile / achievements
 	progress.bump("portals", run.portals or 0)
@@ -445,6 +506,7 @@ make_result = function()
 	end
 	res.wallet = progress.wallet()
 	check_achievements({ run = run, result = res })
+	for _, m in ipairs(missions.newly_ready()) do events.emit("mission_ready", { id = m.id, cash = m.cash }) end
 	return res
 end
 
@@ -492,7 +554,8 @@ function M.update(dt)
 			if e.type == "break" then
 				M.last_broken[e.id] = true
 				events.emit("beam_broken", { id = e.id, x = e.x, y = e.y, mat = e.mat })
-			elseif e.type == "portal" or e.type == "bounce" or e.type == "boost" or e.type == "land" or e.type == "stunt" then
+			elseif e.type == "portal" or e.type == "bounce" or e.type == "boost" or e.type == "land" or e.type == "stunt"
+				or e.type == "coin" then
 				events.emit(e.type, e)
 			elseif e.type == "slowmo" then
 				events.emit("slowmo", e)

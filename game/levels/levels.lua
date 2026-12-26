@@ -9,6 +9,7 @@ local CHAPTERS = {
 	require("game.levels.chapter4"),
 }
 local NAMES = require("game.core.names")
+local META = require("game.levels.meta") -- archetype, medal price and coins of every level (generated)
 
 local M = {}
 
@@ -37,6 +38,8 @@ for ci, ch in ipairs(CHAPTERS) do
 		lvl.chapter_index = ci
 		lvl.number = li
 		lvl.theme = lvl.theme or ch.theme
+		local meta = META[lvl.id] or {}
+		lvl.kind, lvl.par, lvl.coins = meta.kind, meta.par, meta.coins or {}
 		M.list[#M.list + 1] = lvl
 		M.by_id[lvl.id] = lvl
 	end

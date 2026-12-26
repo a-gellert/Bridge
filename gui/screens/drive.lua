@@ -1,4 +1,5 @@
--- Drive HUD: FIX (back to building), vehicle badge, and two big hold pedals for touch screens.
+-- Drive HUD: FIX (back to building), road coins, vehicle badge, and two big hold pedals for touch
+-- screens.
 -- Pedals are hit-tested on every touch point, so GAS and BRAKE work with any finger, on any device.
 -- On phones they grow and press in with a glowing rim; haptics confirm the touch.
 local ui = require("gui.ui")
@@ -110,6 +111,15 @@ function M.build(app, root)
 		ui.icon(badge, i <= def.stars and "star" or "star_slot", 10 + (i - 1) * 36, 2, 32, i <= def.stars and ui.STAR or ui.STAR_OFF)
 	end
 
+	-- road coins of this run, between the two corner plates
+	local total = session.level.coins and #session.level.coins or 0
+	if total > 0 then
+		local x0, x1 = ml + 230, vw - mr - 250
+		local pill = ui.panel(root, app.portrait and (x0 + x1) / 2 or x0 + 86, vh - mt - 44, 132, 60, ui.PANEL, 26)
+		h.coin_icon = ui.icon(pill, "coin", -36, 0, 38, ui.STAR)
+		h.coin_txt = ui.text(pill, session.run.coin_n .. "/" .. total, 22, 1, 28, ui.WHITE)
+	end
+
 	-- pedals (always shown: they also work with a mouse)
 	local size = app.touch and (app.portrait and 236 or 204) or (app.portrait and 200 or 180)
 	-- the outer edge stays put as pedals grow, so the glow never runs off the screen / gesture bar
@@ -193,6 +203,11 @@ end
 
 function M.on_event(app, e)
 	if e.id == "stunt" and session.state == "drive" then stunt_popup(app, e.data) end
+	if e.id == "coin" and h.coin_txt then
+		gui.set_text(h.coin_txt, e.data.n .. "/" .. e.data.total)
+		if e.data.n == e.data.total then gui.set_color(h.coin_txt, ui.GREEN) end
+		ui.pop(h.coin_icon)
+	end
 end
 
 function M.clear()

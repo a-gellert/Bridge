@@ -275,6 +275,14 @@ function fitPath(makePath, deckMat, trussMat, h) {
   return makePath(12);
 }
 
+// A boulder in the middle of the gap, tall enough to stop a flat bridge: the deck has to climb
+// over it. That is what makes an arch level different from a flat span of the same width.
+function boulder(o, rise, half, clear) {
+  const mid = Math.round((o.x0 + o.x1) / 2 * 2) / 2;
+  const y = ((o.y0 || 0) + (o.y1 || 0)) / 2 + rise - clear;
+  return [R(mid - half), -12, R(mid + half), R(y)];
+}
+
 function archLevel(o) {
   const x0 = o.x0, x1 = o.x1;
   const y0 = o.y0 == null ? 0 : o.y0;
@@ -285,7 +293,8 @@ function archLevel(o) {
   const h = o.height == null ? 2.4 : o.grid ? gridH(o.height) : o.height;
   const make = (n) => arcPath(x0, x1, y0, y1, rise, n).map((p) => [R(p[0]), R(p[1])]);
   const pts = o.grid ? gridPath(make, deckMat, trussMat, h) : fitPath(make, deckMat, trussMat, h);
-  return pathLevel({ ...o, points: pts, deckMat, trussMat, height: h, ground: o.ground || [[-40, x0, y0], [x1, 90, y1]] });
+  const blocks = o.rock === false ? o.blocks : [...(o.blocks || []), boulder(o, rise, 1.4, 1)];
+  return pathLevel({ ...o, blocks, points: pts, deckMat, trussMat, height: h, ground: o.ground || [[-40, x0, y0], [x1, 90, y1]] });
 }
 
 function humpLevel(o) {
@@ -306,7 +315,8 @@ function humpLevel(o) {
     return pts;
   };
   const pts = o.grid ? gridPath(make, deckMat, trussMat, h) : fitPath(make, deckMat, trussMat, h);
-  return pathLevel({ ...o, points: pts, deckMat, trussMat, height: h, ground: o.ground || [[-40, x0, y0], [x1, 90, y1]] });
+  const blocks = o.rock === false ? o.blocks : [...(o.blocks || []), boulder(o, rise, 0.6, 0.6)];
+  return pathLevel({ ...o, blocks, points: pts, deckMat, trussMat, height: h, ground: o.ground || [[-40, x0, y0], [x1, 90, y1]] });
 }
 
 // Low rock ceiling: a truss that has to fit under a slab.
@@ -389,15 +399,16 @@ function kingpostLevel(o) {
 }
 
 // Several gaps separated by rock islands. Each span can be trussed above or below.
+// `ys`: height of every piece of ground from left to right (gaps + 1 values) for stepped levels;
+// without it startY / islandY / endY (0 by default) are used.
 function islandsLevel(o) {
+  const ys = o.ys || o.gaps.map((_, i) => (i === 0 ? o.startY : o.islandY) || 0).concat(o.endY || 0);
   // gaps: [{x0, x1}], islands are the ground between consecutive gaps
   const touches = [];
   for (const g of o.gaps) touches.push([g.x0, g.x1]);
-  const ground = [[-40, o.gaps[0].x0, o.startY == null ? 0 : o.startY]];
-  for (let i = 0; i < o.gaps.length - 1; i++) {
-    ground.push([o.gaps[i].x1, o.gaps[i + 1].x0, o.islandY == null ? 0 : o.islandY]);
-  }
-  ground.push([o.gaps[o.gaps.length - 1].x1, 80, o.endY == null ? 0 : o.endY]);
+  const ground = [[-40, o.gaps[0].x0, ys[0]]];
+  for (let i = 0; i < o.gaps.length - 1; i++) ground.push([o.gaps[i].x1, o.gaps[i + 1].x0, ys[i + 1]]);
+  ground.push([o.gaps[o.gaps.length - 1].x1, 80, ys[o.gaps.length]]);
   const sol = [];
   const anchors = [];
   const blocks = [...(o.blocks || [])];
@@ -407,9 +418,7 @@ function islandsLevel(o) {
   const maxDeck = materials[deckMat].max * 0.99;
   const bay = o.bay == null ? maxDeck * 0.98 : o.bay;
   o.gaps.forEach((g, gi) => {
-    const y = o.islandY == null ? 0 : o.islandY;
-    const y0 = gi === 0 ? (o.startY == null ? 0 : o.startY) : y;
-    const y1 = gi === o.gaps.length - 1 ? (o.endY == null ? 0 : o.endY) : y;
+    const y0 = ys[gi], y1 = ys[gi + 1];
     let path = [];
     if (o.grid) {
       path = gridPath(linePath(g.x0, y0, g.x1, y1), deckMat, trussMat, h);
@@ -429,8 +438,11 @@ function islandsLevel(o) {
     sol.push(...t.solution);
     anchors.push(...t.anchors);
     if ((o.mode || "below") !== "below" && o.topBlocks !== false) {
-      blocks.push([g.x0 - 5, y0 + h, g.x0, y0 + h + 2]);
-      blocks.push([g.x1, y1 + h, g.x1 + 5, y1 + h + 2]);
+      // rock overhangs stop at the island edge: with stepped ground a longer one would hit the roof
+      const prev = gi > 0 ? o.gaps[gi - 1].x1 : -Infinity;
+      const next = gi < o.gaps.length - 1 ? o.gaps[gi + 1].x0 : Infinity;
+      blocks.push([Math.max(g.x0 - 5, prev), y0 + h, g.x0, y0 + h + 2]);
+      blocks.push([g.x1, y1 + h, Math.min(g.x1 + 5, next), y1 + h + 2]);
     }
   });
   return assemble({
@@ -616,6 +628,61 @@ function bounceLevel(o) {
     kill_y: o.kill_y,
     area: o.area,
     solution: dedupe(sol),
+  });
+}
+
+// Combo: a truss over the first gap, then a boost strip on an island and a ramp jump over a chasm.
+function leapLevel(o) {
+  const gap = o.gap || 6;
+  const deckY = 0;
+  const run = o.run == null ? 8 : o.run; // island length: room to pick up speed
+  const edge = gap + run;
+  const landing = edge + (o.jump || 11);
+  const landingY = o.landingY == null ? -2 : o.landingY;
+  const b = flatTruss(0, gap, deckY, {
+    grid: true, height: o.height == null ? 2 : o.height, deckMat: o.deckMat, trussMat: o.trussMat, diagonals: o.diagonals,
+  });
+  const h = gridH(o.height == null ? 2 : o.height);
+  return assemble({
+    id: o.id, name: o.name, tip: o.tip || "tip_boost",
+    materials: o.materials,
+    ground: [[-40, 0, deckY], [gap, edge, deckY], [landing, landing + 80, landingY]],
+    ramps: [
+      [edge, edge + 4, deckY, deckY + 1.3, -40],
+      [landing - 3, landing, R(landingY - 1.6), landingY, -40],
+    ],
+    blocks: [[-5, deckY + h, 0, deckY + h + 2]],
+    anchors: dedupeAnchors(b.anchors.concat([[edge - 6, deckY], [edge, deckY]])),
+    spikes: o.spikes,
+    start: -6,
+    finish: landing + 8,
+    water: o.water == null ? -8 : o.water,
+    solution: dedupe(b.solution.concat([["boost", edge - 6, deckY, edge - 3, deckY], ["boost", edge - 3, deckY, edge, deckY]])),
+  });
+}
+
+// Combo: a bounce pad throws the vehicle onto an island, then a truss leads to the finish.
+function hopLevel(o) {
+  const edge = 4;
+  const landing = edge + (o.jump || 18); // the pad throws a truck ~26 m: it comes down on the island
+  const landingY = o.landingY == null ? -2 : o.landingY;
+  const gx0 = landing + (o.island == null ? 16 : o.island);
+  const gx1 = gx0 + (o.gap || 8);
+  const h = gridH(o.height == null ? 2 : o.height);
+  const b = flatTruss(gx0, gx1, landingY, { grid: true, height: h, deckMat: o.deckMat, trussMat: o.trussMat, diagonals: o.diagonals });
+  return assemble({
+    id: o.id, name: o.name, tip: o.tip || "tip_mix",
+    materials: o.materials,
+    ground: [[-40, edge, 0], [landing, gx0, landingY], [gx1, gx1 + 80, landingY]],
+    blocks: [[gx1, landingY + h, gx1 + 5, landingY + h + 2]],
+    anchors: dedupeAnchors([[edge - 9, 0], [edge - 3, 0], [edge, 0]].concat(b.anchors)),
+    spikes: o.spikes,
+    start: edge - 17,
+    finish: gx1 + 8,
+    water: o.water == null ? -9 : o.water,
+    solution: dedupe([
+      ["boost", edge - 9, 0, edge - 6, 0], ["boost", edge - 6, 0, edge - 3, 0], ["bounce", edge - 3, 0, edge, 0],
+    ].concat(b.solution)),
   });
 }
 
@@ -1059,6 +1126,8 @@ module.exports = {
   pillarLevel,
   jumpLevel,
   bounceLevel,
+  leapLevel,
+  hopLevel,
   portalLevel,
   portalHighLevel,
   portalVaultLevel,

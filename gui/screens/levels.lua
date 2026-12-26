@@ -90,6 +90,16 @@ function M.build(app, root)
 		ui.label(card, i18n.pick(lvl.name), 0, short and 8 or 4, 22, open and ui.DIM or ui.hex("#8089A4"), card_w - 20)
 		if open then
 			ui.stars(card, 0, -card_h / 2 + (short and 24 or 32), short and 28 or 34, stars)
+			-- what else the level has to give: thrift medal on the right, road coins on the left
+			local cy = card_h / 2 - (short and 24 or 30)
+			ui.icon(card, "medal", card_w / 2 - 28, cy, short and 30 or 36, progress.has_medal(lvl.id) and ui.YELLOW or ui.STAR_OFF)
+			if progress.skipped(lvl.id) then
+				ui.icon(card, "skip", -card_w / 2 + 28, cy, 26, ui.DIM)
+			elseif #lvl.coins > 0 and stars > 0 then
+				local n = progress.coin_count(lvl.id)
+				ui.icon(card, "coin", -card_w / 2 + 24, cy, 24, ui.STAR)
+				ui.text(card, n .. "/" .. #lvl.coins, -card_w / 2 + 39, cy, 19, n == #lvl.coins and ui.GREEN or ui.DIM, gui.PIVOT_W)
+			end
 			ui.button(card, function() app.start_level(i) end)
 			if i == progress.next_level() and stars == 0 then ui.pulse(card, 1.03, 0.6) end
 		else
@@ -118,6 +128,14 @@ function M.build(app, root)
 			if not ok then gui.set_color(node, ui.hex("#2A3044", 0.9)) end
 		end
 	end
+end
+
+function M.on_key(app, action_id, action)
+	if action.pressed and app.key_names[action_id] == "back" then
+		app.show("menu")
+		return true
+	end
+	return false
 end
 
 return M

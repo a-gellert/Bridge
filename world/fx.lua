@@ -105,6 +105,10 @@ function M.sparks(x, y, color)
 	emit(x, y, 0, { c, { 1, 0.92, 0.5 }, { 1, 1, 1 } }, 9, 7, 0.55, 0.6, { gravity = -12, up = 0.25, depth = 1.0, spin = 20 })
 end
 
+function M.coin(x, y)
+	emit(x, y, 0, { { 1, 0.82, 0.24 }, { 1, 0.94, 0.6 }, { 1, 1, 1 } }, 7, 5, 0.5, 0.5, { gravity = -9, up = 0.5, depth = 0.8, spin = 18 })
+end
+
 function M.confetti(x, y)
 	local cs = {
 		{ 1, 0.38, 0.45 }, { 1, 0.82, 0.24 }, { 0.22, 0.78, 0.45 }, { 0.3, 0.58, 1 },

@@ -46,6 +46,7 @@ function vmath.vector4(x, y, z, w)
 	return v4(x, y, z, w)
 end
 function vmath.quat(x, y, z, w) return setmetatable({ x = x or 0, y = y or 0, z = z or 0, w = w or 1 }, Qmt) end
+function vmath.quat_rotation_y(a) return vmath.quat(0, math.sin(a / 2), 0, math.cos(a / 2)) end
 function vmath.quat_rotation_z(a) return vmath.quat(0, 0, math.sin(a / 2), math.cos(a / 2)) end
 function vmath.rotate(q, v)
 	-- v' = q v q*

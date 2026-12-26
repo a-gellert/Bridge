@@ -52,6 +52,13 @@ function M.set(id, go_id, x, y, z, angle, sx, sy, sz)
 	end
 end
 
+-- Position plus a turn around the vertical axis (coins).
+function M.spin(id, go_id, x, y, z, angle)
+	tmp_pos.x, tmp_pos.y, tmp_pos.z = x, y, z
+	go.set_position(tmp_pos, go_id)
+	go.set_rotation(vmath.quat_rotation_y(angle), go_id)
+end
+
 local function model_url(go_id)
 	return msg.url(nil, go_id, "model")
 end

@@ -59,6 +59,11 @@ function M.rewarded(placement, on_done)
 		return
 	end
 	poki.measure("rewarded", placement or "reward", "interact")
+	local callback = on_done
+	on_done = function(ok)
+		poki.measure("rewarded", placement or "reward", ok and "reward" or "no_reward")
+		callback(ok)
+	end
 	if html5 then
 		pending = true
 		poki.rewarded_break(function(ok)

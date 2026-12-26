@@ -1,4 +1,5 @@
--- Main menu: title, PLAY (next level), LEVELS / GARAGE / AWARDS, wallet, sound, haptics, language.
+-- Main menu: title, PLAY (next level), TODAY / LEVELS / GARAGE / AWARDS, wallet, sound, haptics,
+-- language. TODAY carries a badge with the number of gifts and mission rewards waiting.
 local ui = require("gui.ui")
 local i18n = require("game.core.i18n")
 local progress = require("game.core.progress")
@@ -7,6 +8,7 @@ local layout = require("gui.layout")
 local audio = require("platform.audio")
 local boot = require("platform.boot")
 local haptics = require("platform.haptics")
+local today = require("gui.screens.today")
 
 local M = {}
 
@@ -27,17 +29,13 @@ end
 -- Language picker: all supported Poki locales, in native spelling, two columns.
 local function open_language(app)
 	if lang_layer then return end
-	local vw, vh = app.vw, app.vh
-	local dim = ui.box(app.root, "white", vw / 2, vh / 2, vw, vh, ui.hex("#0B0E16", 0.7))
-	ui.blocker(dim)
-	local pw = math.min(720, vw - 36)
+	local pw = math.min(720, app.vw - 36)
 	local cols, gap = 2, 10
 	local rows = math.ceil(#i18n.languages / cols)
 	local bh = app.portrait and 72 or 64
 	local header, footer = 84, 84
 	local ph = header + rows * bh + (rows - 1) * gap + footer
-	local panel = ui.panel(dim, 0, 0, pw, ph, ui.PANEL, 28)
-	ui.blocker(panel)
+	local dim, panel = ui.modal(app, pw, ph, 0.7)
 	ui.text(panel, i18n.t("language"), 0, ph / 2 - 44, app.portrait and 34 or 32, ui.YELLOW)
 	local bw = (pw - 50) / cols
 	local top = ph / 2 - header - bh / 2
@@ -55,7 +53,6 @@ local function open_language(app)
 	end
 	ui.btn(panel, 0, -ph / 2 + 44, 220, 62, i18n.t("close"), close_language, { size = 24 })
 	lang_layer = dim
-	ui.fade_in(dim, 0.18)
 end
 
 function M.build(app, root)
@@ -83,24 +80,30 @@ function M.build(app, root)
 	ui.pop(play, 0.1)
 	ui.pulse(play, 1.04, 0.8)
 
-	-- three secondary buttons: levels / garage / awards
+	-- secondary buttons: one row of four, two rows of two on a phone held upright
 	local gap = 12
-	local bgap = app.portrait and 12 or 20
-	local row_w = math.min(800, vw - 2 * ml - 24)
-	local bw3 = (row_w - 2 * bgap) / 3
-	local row_y = title_y - (app.portrait and 350 or 292)
-	local function side(index)
-		return cx - row_w / 2 + bw3 / 2 + index * (bw3 + bgap)
+	local cols = app.portrait and 2 or 4
+	local bgap = app.portrait and 12 or 16
+	local row_w = math.min(app.portrait and 664 or 960, vw - 2 * ml - 24)
+	local sw, sh = (row_w - (cols - 1) * bgap) / cols, app.portrait and 92 or 84
+	local row_y = title_y - (app.portrait and 340 or 292)
+	local badge = today.badge()
+	for i, b in ipairs({
+		{ "today", "gift", ui.hex("#1799A8") }, { "levels", "menu", ui.BLUE },
+		{ "garage", "garage", ui.PURPLE }, { "achievements", "trophy", ui.ORANGE },
+	}) do
+		local col, row = (i - 1) % cols, math.floor((i - 1) / cols)
+		local node = ui.btn(root, cx - row_w / 2 + sw / 2 + col * (sw + bgap), row_y - row * (sh + bgap), sw, sh, i18n.t(b[1]), function()
+			app.show(b[1])
+		end, { color = b[3], icon = b[2], icon_size = 36, size = app.portrait and 28 or 25 })
+		if b[1] == "today" and badge > 0 then
+			local dot = ui.box(node, "circle", sw / 2 - 14, sh / 2 - 10, 40, 40, ui.RED)
+			ui.text(dot, tostring(badge), 0, 1, 24, ui.WHITE)
+			ui.pulse(dot, 1.12, 0.5)
+		end
+		ui.pop(node, 0.1 + 0.06 * i)
 	end
-	ui.pop(ui.btn(root, side(0), row_y, bw3, app.portrait and 92 or 84, i18n.t("levels"), function()
-		app.show("levels")
-	end, { color = ui.BLUE, icon = "menu", icon_size = 34, size = app.portrait and 28 or 25 }), 0.16)
-	ui.pop(ui.btn(root, side(1), row_y, bw3, app.portrait and 92 or 84, i18n.t("garage"), function()
-		app.show("garage")
-	end, { color = ui.PURPLE, icon = "garage", icon_size = 36, size = app.portrait and 28 or 25 }), 0.22)
-	ui.pop(ui.btn(root, side(2), row_y, bw3, app.portrait and 92 or 84, i18n.t("achievements"), function()
-		app.show("achievements")
-	end, { color = ui.ORANGE, icon = "trophy", icon_size = 36, size = app.portrait and 28 or 25 }), 0.28)
+	if app.portrait then row_y = row_y - sh - bgap end
 
 	-- stars + wallet
 	local info_y = row_y - (app.portrait and 122 or 108)

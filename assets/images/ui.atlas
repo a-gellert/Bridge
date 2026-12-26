@@ -104,6 +104,18 @@ images {
   image: "/assets/images/ui/vibrate_off.png"
 }
 images {
+  image: "/assets/images/ui/medal.png"
+}
+images {
+  image: "/assets/images/ui/gift.png"
+}
+images {
+  image: "/assets/images/ui/target.png"
+}
+images {
+  image: "/assets/images/ui/skip.png"
+}
+images {
   image: "/assets/images/ui/video.png"
 }
 images {
@@ -173,6 +185,9 @@ images {
   image: "/assets/images/ui/gv_moto_wheel_xl.png"
 }
 images {
+  image: "/assets/images/ui/gv_moto_cone.png"
+}
+images {
   image: "/assets/images/ui/gv_moto_beacon.png"
 }
 images {
@@ -183,6 +198,21 @@ images {
 }
 images {
   image: "/assets/images/ui/gv_moto_hat.png"
+}
+images {
+  image: "/assets/images/ui/gv_moto_propeller.png"
+}
+images {
+  image: "/assets/images/ui/gv_moto_party.png"
+}
+images {
+  image: "/assets/images/ui/gv_moto_cat.png"
+}
+images {
+  image: "/assets/images/ui/gv_moto_rocket.png"
+}
+images {
+  image: "/assets/images/ui/gv_moto_crown.png"
 }
 images {
   image: "/assets/images/ui/gw_moto.png"
@@ -206,6 +236,9 @@ images {
   image: "/assets/images/ui/gv_car_wheel_xl.png"
 }
 images {
+  image: "/assets/images/ui/gv_car_cone.png"
+}
+images {
   image: "/assets/images/ui/gv_car_beacon.png"
 }
 images {
@@ -216,6 +249,21 @@ images {
 }
 images {
   image: "/assets/images/ui/gv_car_hat.png"
+}
+images {
+  image: "/assets/images/ui/gv_car_propeller.png"
+}
+images {
+  image: "/assets/images/ui/gv_car_party.png"
+}
+images {
+  image: "/assets/images/ui/gv_car_cat.png"
+}
+images {
+  image: "/assets/images/ui/gv_car_rocket.png"
+}
+images {
+  image: "/assets/images/ui/gv_car_crown.png"
 }
 images {
   image: "/assets/images/ui/gw_car.png"
@@ -239,6 +287,9 @@ images {
   image: "/assets/images/ui/gv_truck_wheel_xl.png"
 }
 images {
+  image: "/assets/images/ui/gv_truck_cone.png"
+}
+images {
   image: "/assets/images/ui/gv_truck_beacon.png"
 }
 images {
@@ -249,6 +300,21 @@ images {
 }
 images {
   image: "/assets/images/ui/gv_truck_hat.png"
+}
+images {
+  image: "/assets/images/ui/gv_truck_propeller.png"
+}
+images {
+  image: "/assets/images/ui/gv_truck_party.png"
+}
+images {
+  image: "/assets/images/ui/gv_truck_cat.png"
+}
+images {
+  image: "/assets/images/ui/gv_truck_rocket.png"
+}
+images {
+  image: "/assets/images/ui/gv_truck_crown.png"
 }
 images {
   image: "/assets/images/ui/gw_truck.png"

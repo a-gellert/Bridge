@@ -285,6 +285,16 @@ for n in pairs(mock.nodes) do
 end
 assert(hint_btn, "hint button")
 click_node(hint_btn)
+assert(find_text(i18n.t("help_title")) and find_text(i18n.t("free")), "the bulb opens the help popup, the first help is free")
+click_node(find_text(i18n.t("help_plan")).parent)
+frames(2)
+assert(session.plan and session.blueprint:beam_count() == 0, "the plan is drawn, nothing is built")
+local dashes = 0
+for _, o in pairs(mock.objects) do if o.factory == "f_zone" then dashes = dashes + 1 end end
+assert(dashes > 0, "dashed plan reaches the world")
+click_node(hint_btn)
+assert(not find_text(i18n.t("help_plan")) and not find_text(i18n.t("free")), "plan is on already, the next help costs a video")
+click_node(find_text(i18n.t("help_build")).parent)
 assert(session.blueprint:beam_count() == #session.level.solution, "hint loads the reference bridge")
 press_key("back")
 frames(2)
@@ -337,10 +347,28 @@ end
 assert(session.result and session.result.can_assist, "assist is offered after three defeats")
 frames(5)
 assert(find_text("+25% BUDGET"), "budget assist button")
+assert(find_text(i18n.t("help_plan")), "plan offer on the help card")
+assert(not find_text(i18n.t("skip_level")), "no skip offer after only three defeats")
 click_text("+25% BUDGET")
 frames(4)
 assert(session.state == "build", "assist returns to the bridge")
 assert(session.blueprint.budget == 625, "budget bonus applied: " .. tostring(session.blueprint.budget))
+
+-- six defeats on an unsolved level: skipping joins the card and opens the next level
+session.load_level(4)
+progress.level_state(session.level.id).fails = 5
+session.clear()
+session.start_drive("moto")
+for _ = 1, 900 do
+	frame()
+	if session.state ~= "drive" then break end
+end
+frames(5)
+assert(session.state == "result" and find_text(i18n.t("skip_level")), "skip offer after six defeats")
+click_text(i18n.t("skip_level"))
+frames(4)
+assert(progress.skipped("1-4") and progress.level_unlocked(5), "skipped level opens the next one")
+assert(session.state == "build" and session.level.id ~= "1-4", "skip goes straight on")
 
 -- 1. Single collapse: a tap during the ~0.75 s collapse beat returns to build immediately
 local Run = require("game.core.run")
@@ -477,6 +505,111 @@ assert(find_text(i18n.t("biome_offer_portal")), "Quantum Lab shortcut while the 
 click_text(canyon_text)
 frames(5)
 assert(session.level.id == "2-1", "block end leads to the next biome")
+
+-- 5. Win card: medal, coins, money and the doubling video; the card stays calm after the reward
+local l3 = levels.get(3)
+session.load_level(l3.index)
+session.clear()
+for _, b in ipairs(l3.solution) do
+	session.select_material(b[1])
+	session.try_build(b[2], b[3], b[4], b[5])
+end
+G.double = nil
+session.start_drive("truck")
+for _ = 1, 60 * 15 do
+	frame()
+	if session.state == "result" then break end
+end
+local r3 = session.result
+assert(r3.won and r3.new_medal and r3.coins_have == #l3.coins, "reference bridge: medal and all coins")
+frames(5)
+assert(find_text(i18n.t("medal_new")) and find_text(#l3.coins .. "/" .. #l3.coins), "medal and coins on the card")
+r3.offer_double, r3.shown = true, nil -- the offer itself starts on level 4
+session.result = r3
+mock.window_w = mock.window_w + 10
+frames(12)
+local wallet = progress.wallet()
+click_text(i18n.t("double_it"))
+frames(3)
+assert(progress.wallet() == wallet + r3.salary, "the video doubles the money of the win")
+assert(not find_text(i18n.t("double_it")), "only once")
+
+-- 6. TODAY: gift, doubled gift, level of the day, missions
+click_text(i18n.t("levels"))
+frames(2)
+press_key("back")
+frames(2)
+click_text(i18n.t("today"))
+frames(3)
+wallet = progress.wallet()
+click_node(find_text(i18n.t("gift_claim")).parent)
+frames(3)
+assert(progress.wallet() == wallet + 40, "first gift paid")
+click_text(i18n.t("double_it"))
+frames(3)
+assert(progress.wallet() == wallet + 80, "gift doubled")
+assert(find_text(i18n.t("gift_tomorrow")), "next gift tomorrow")
+for i = 1, 8 do progress.level_state(levels.get(i).id).stars = 3 end
+app.update(G, 0)
+press_key("back")
+frames(2)
+click_text(i18n.t("today"))
+frames(2)
+click_text("+$150")
+frames(3)
+assert(session.challenge and session.state == "build" and session.blueprint.budget == session.level.par, "level of the day with the medal price as the budget")
+assert(session.blueprint:beam_count() == 0, "it starts from an empty bridge")
+for _, b in ipairs(session.level.solution) do
+	session.select_material(b[1])
+	assert(session.try_build(b[2], b[3], b[4], b[5]), "the tight budget fits the reference bridge")
+end
+session.start_drive("truck")
+for _ = 1, 60 * 20 do
+	frame()
+	if session.state == "result" then break end
+end
+frames(5)
+assert(session.result.won and session.result.challenge_cash == 150, "the level of the day pays")
+click_text(i18n.t("today"))
+frames(3)
+assert(find_text(i18n.t("challenge_done")), "done until tomorrow")
+click_node(find_text("$" .. i18n.money(progress.wallet())) and find_text(i18n.t("today")))
+press_key("back")
+frames(2)
+click_text(i18n.t("garage"))
+frames(2)
+wallet = progress.wallet()
+click_text(i18n.f("fund_offer", 120))
+frames(3)
+assert(progress.wallet() == wallet + 120, "garage money for a video")
+session.load_level(3)
+frames(3)
+
+-- jump levels open with a look at the landing side, then the camera returns to the build zone
+local framing = require("world.framing")
+local jump
+for i = 1, levels.COUNT do
+	if framing.is_jump(levels.get(i)) then jump = levels.get(i) break end
+end
+assert(jump and not framing.is_jump(levels.get(1)), "jump levels are recognised")
+session.load_level(jump.index)
+frames(2)
+local fx = camera.world_to_screen(jump.finish, 1, 0)
+assert(framing.in_intro() and fx > 0 and fx < mock.window_w, "the finish is visible in the opening look")
+frames(180)
+assert(not framing.in_intro(), "the opening look ends by itself")
+assert(camera.fit_rect[3] < jump.finish, "the camera is on the build zone")
+session.load_level(3)
+frames(2)
+session.load_level(jump.index)
+frames(2)
+assert(not framing.in_intro(), "shown once per session")
+framing.toggle(jump)
+assert(camera.fit_rect[3] > jump.finish, "the fit button shows the whole way")
+framing.toggle(jump)
+assert(camera.fit_rect[3] < jump.finish, "and returns to the build zone")
+session.load_level(3)
+frames(3)
 
 -- HUD survives desktop, tablet, square and tall phone canvases
 for _, s in ipairs({ { 1920, 1080 }, { 1024, 768 }, { 900, 900 }, { 1200, 1200 }, { 1170, 2532 }, { 390, 844 } }) do

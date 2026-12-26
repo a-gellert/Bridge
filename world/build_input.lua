@@ -15,6 +15,7 @@ local snap = require("game.bridge.snap")
 local Blueprint = require("game.bridge.blueprint")
 local session = require("game.core.session")
 local camera = require("world.camera")
+local framing = require("world.framing")
 local audio = require("platform.audio")
 local haptics = require("platform.haptics")
 
@@ -342,6 +343,7 @@ function M.on_input(action_id, action)
 	end
 	if action_id == TOUCH then
 		if action.pressed then
+			framing.skip()
 			press(action.screen_x, action.screen_y)
 		elseif action.released then
 			move(action.screen_x, action.screen_y)

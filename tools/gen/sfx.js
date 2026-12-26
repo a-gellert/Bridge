@@ -103,6 +103,12 @@ const SOUNDS = {
     return synth(0.45, (t, p, ph) => (ln() * 0.7 + Math.sin(ph(220 + 400 * p)) * 0.3) * env(p, 0.03, 1.5) * 0.6);
   },
   star: () => synth(0.35, (t, p, ph) => (Math.sin(ph(1320 + 400 * p)) * 0.4 + Math.sin(t * 2 * Math.PI * 2640) * 0.15) * env(p, 0.005, 2) * 0.55),
+  // road coin: two quick bell notes
+  coin: () => synth(0.22, (t, p) => {
+    const f = p < 0.28 ? 988 : 1319;
+    const lp = p < 0.28 ? p / 0.28 : (p - 0.28) / 0.72;
+    return (Math.sin(2 * Math.PI * f * t) * 0.42 + Math.sin(4 * Math.PI * f * t) * 0.12) * env(lp, 0.02, 1.8) * 0.6;
+  }),
   splash: () => {
     const ln = lowpassNoise(0.15);
     return synth(0.7, (t, p) => ln() * 1.6 * env(p, 0.01, 2) * 0.6);

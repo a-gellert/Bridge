@@ -26,7 +26,7 @@ M.list = {
 	},
 	{
 		id = "thrifty", icon = "coin", reward = 75,
-		test = function(ctx) return won(ctx) and ctx.result.ratio <= 0.5 end,
+		test = function() return progress.medal_count() >= 10 end,
 	},
 	{
 		id = "acrobat", icon = "flip", reward = 100,

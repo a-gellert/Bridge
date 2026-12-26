@@ -30,10 +30,14 @@ local SCREENS = {
 	levels = require("gui.screens.levels"),
 	garage = require("gui.screens.garage"),
 	achievements = require("gui.screens.achievements"),
+	today = require("gui.screens.today"),
 	build = require("gui.screens.build"),
 	drive = require("gui.screens.drive"),
 }
 local result_popup = require("gui.screens.result")
+
+-- full-screen pages opened from the menu
+local PAGES = { levels = true, garage = true, achievements = true, today = true }
 
 local TOUCH = hash("touch")
 local TOUCH_MULTI = hash("touch_multi")
@@ -53,10 +57,7 @@ local function screen_for_state()
 	local s = session.state
 	if s == "build" then return "build" end
 	if s == "drive" or s == "result" then return "drive" end
-	if app.screen == "levels" or app.screen == "garage" or app.screen == "achievements" then
-		return app.screen
-	end
-	return "menu"
+	return PAGES[app.screen] and app.screen or "menu"
 end
 
 function app.rebuild()
@@ -76,7 +77,7 @@ function app.rebuild()
 	app.hud_bottom, app.result_top = nil, nil -- set again by the screen being built
 	ui.new_druid()
 	app.screen = screen_for_state()
-	if app.screen == "levels" or app.screen == "garage" or app.screen == "achievements" then
+	if PAGES[app.screen] then
 		-- full-screen menus: dim the live world behind them so cards and text stay calm and legible
 		ui.box(app.root, "white", app.vw / 2, app.vh / 2, app.vw, app.vh, ui.hex("#0B0E16", 0.4))
 	end
@@ -107,30 +108,35 @@ function app.start_level(index)
 	session.load_level(index)
 end
 
-function app.next_level()
-	local nxt = (session.index or 0) + 1
-	if not levels.get(nxt) then
+-- The level of the day: same terrain, the medal price as the budget, its own design.
+function app.start_challenge(index)
+	session.load_level(index, { challenge = true })
+end
+
+-- Between two levels (next one, next biome, after a skip): the only place for an interstitial.
+function app.go_level(index)
+	if not levels.get(index) or not progress.level_unlocked(index) then
 		app.show("levels")
 		return
 	end
-	ads.interstitial("next_" .. tostring(nxt), function()
-		session.load_level(nxt)
+	ads.interstitial("next_" .. tostring(index), function()
+		session.load_level(index)
 	end)
+end
+
+-- After the level of the day the campaign goes on where it stopped.
+function app.next_level()
+	app.go_level(session.challenge and progress.next_level() or (session.index or 0) + 1)
 end
 
 -- Pause overlay: blocks the world while the browser tab is hidden, and requires one
 -- deliberate tap before play resumes (Poki lifecycle requirement).
 function app.build_pause_overlay()
 	if not app.root or app.pause_layer then return end
-	local vw, vh = app.vw, app.vh
-	local dim = ui.box(app.root, "white", vw / 2, vh / 2, vw, vh, ui.hex("#0B0E16", 0.72))
-	ui.blocker(dim)
-	local panel = ui.panel(dim, 0, 0, math.min(520, vw - 60), 190, ui.PANEL, 28)
-	ui.blocker(panel)
+	local dim, panel = ui.modal(app, math.min(520, app.vw - 60), 190, 0.72)
 	ui.text(panel, i18n.t("paused"), 0, 32, 44, ui.YELLOW)
 	ui.label(panel, i18n.t("tap_resume"), 0, -40, 26, ui.WHITE, 440)
 	app.pause_layer = dim
-	ui.fade_in(dim, 0.18)
 end
 
 function app.clear_pause_overlay()
@@ -143,13 +149,10 @@ end
 -- Android hardware Back on the main menu: ask before closing the app.
 function app.confirm_exit()
 	if app.exit_layer or not app.root then return end
-	local vw, vh = app.vw, app.vh
-	local dim = ui.box(app.root, "white", vw / 2, vh / 2, vw, vh, ui.hex("#0B0E16", 0.65))
-	ui.blocker(dim)
-	local panel = ui.panel(dim, 0, 0, math.min(560, vw - 60), 220, ui.PANEL, 28)
-	ui.blocker(panel)
+	local pw = math.min(560, app.vw - 60)
+	local dim, panel = ui.modal(app, pw, 220)
 	ui.text(panel, i18n.t("exit_title"), 0, 52, 34, ui.WHITE)
-	local bw = (math.min(560, vw - 60) - 50) / 2
+	local bw = (pw - 50) / 2
 	ui.btn(panel, -bw / 2 - 8, -46, bw, 78, i18n.t("exit_yes"), function()
 		if sys and sys.exit then pcall(sys.exit, 0) end
 	end, { color = ui.PANEL_LT, icon = "close", icon_size = 34, size = 28 })
@@ -257,14 +260,30 @@ function init(self)
 		end)
 	end
 	-- QA hook for screenshots: `--config=bridge.debug_level=N` (tools/web_smoke.js --cfg=...) opens
-	-- level N directly and `bridge.debug_screen=garage|achievements|levels|menu` opens a screen.
-	-- Neither key exists in game.project, so release builds never take this path.
+	-- level N directly and `bridge.debug_screen=today|garage|achievements|levels|menu` opens a screen.
+	-- `bridge.debug_solved=N` first wins N levels of the path, `bridge.debug_bridge=1` builds the
+	-- reference bridge, `bridge.debug_fails=N` sets the defeats in a row, `bridge.debug_lang=de`
+	-- the language. None of the keys exists in game.project, so release builds never take this path.
+	local dbg_lang = sys.get_config_string("bridge.debug_lang", "")
+	if dbg_lang ~= "" then i18n.set_lang(dbg_lang) end
+	local dbg_solved = sys.get_config_int("bridge.debug_solved", 0)
+	for pos = 1, math.min(dbg_solved, levels.COUNT) do
+		local lvl = levels.get(levels.path[pos])
+		progress.record_win(lvl, pos % 4 == 0 and 2 or 3, pos % 3 == 0 and lvl.budget or lvl.par,
+			{ clean = pos % 2 == 0, coins = { true, true, pos % 2 == 0, true, pos % 2 == 0 }, vehicle = "truck" })
+	end
 	local dbg_level = sys.get_config_int("bridge.debug_level", 0)
 	local dbg_screen = sys.get_config_string("bridge.debug_screen", "")
 	if dbg_level > 0 and levels.get(dbg_level) then
 		session.load_level(dbg_level)
+		local id = levels.get(dbg_level).id
+		if sys.get_config_int("bridge.debug_bridge", 0) > 0 then
+			session.apply_hint()
+			progress.set_hinted(id, false)
+		end
+		progress.level_state(id).fails = sys.get_config_int("bridge.debug_fails", 0)
 		events.drain("gui")
-	elseif dbg_screen == "levels" or dbg_screen == "garage" or dbg_screen == "achievements" or dbg_screen == "menu" then
+	elseif PAGES[dbg_screen] or dbg_screen == "menu" then
 		app.screen = dbg_screen
 	-- Poki "first seconds": a brand-new player starts building right away
 	elseif progress.total_stars() == 0 and not progress.get("tutorial_done") then
@@ -324,16 +343,16 @@ function update(self, dt)
 			if e.id == "state" or e.id == "level_loaded" then
 				need_rebuild = true
 			elseif not need_rebuild then
-				if e.id == "achievement" then
-					local a = achievements.by_id[e.data.id]
-					if a then
-						local text = i18n.f("ach_toast", i18n.t("ach_" .. a.id))
-						if will_rebuild then
-							app.toast_next = { text = text, color = ui.YELLOW }
-						else
-							app.toast(text, ui.YELLOW)
-						end
-					end
+				local text
+				if e.id == "achievement" and achievements.by_id[e.data.id] then
+					text = i18n.f("ach_toast", i18n.t("ach_" .. e.data.id))
+				elseif e.id == "mission_ready" then
+					text = i18n.f("mission_ready", i18n.money(e.data.cash))
+				end
+				if text and will_rebuild then
+					app.toast_next = { text = text, color = ui.YELLOW }
+				elseif text then
+					app.toast(text, ui.YELLOW)
 				end
 				local scr = SCREENS[app.screen]
 				if scr.on_event then scr.on_event(app, e) end

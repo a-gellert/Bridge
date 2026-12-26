@@ -9,8 +9,10 @@
 --          ("roof" or "rear"), optional `scale` and `tint` on top of the vehicle's topper_scale
 --
 -- Unlock rules:
---   price     bought with leftover budget dollars (the "wallet")
+--   price     bought with the money earned on the levels (the "wallet")
 --   stars     free, but requires this many campaign stars
+--   medals    free, but requires this many thrift medals
+--   gift      comes with the full 7-day gift card (game/core/daily.lua)
 --   rewarded  unlocked by watching one rewarded video in the garage
 -- Localized names for the other eight languages; en/ru stay inline below.
 local NAMES = require("game.core.names")
@@ -26,7 +28,13 @@ M.list = {
 		{ id = "cyber", name = { en = "Cyber", ru = "Кибер" }, color = { 0.66, 0.42, 1.0 }, price = 220 },
 		{ id = "hotrod", name = { en = "Hot Rod", ru = "Хот-род" }, color = { 1.0, 0.4, 0.16 }, price = 300 },
 		{ id = "ice", name = { en = "Ice", ru = "Лёд" }, color = { 0.58, 0.88, 1.0 }, price = 380 },
-		{ id = "champion", name = { en = "Champion", ru = "Чемпион" }, color = { 0.95, 0.96, 1.0 }, stars = 18, chapter = true },
+		{ id = "mint", name = { en = "Mint", ru = "Мята" }, color = { 0.36, 0.86, 0.68 }, price = 520 },
+		{ id = "bubblegum", name = { en = "Bubblegum", ru = "Жвачка" }, color = { 1.0, 0.52, 0.78 }, price = 700 },
+		{ id = "midnight", name = { en = "Midnight", ru = "Полночь" }, color = { 0.17, 0.24, 0.5 }, price = 1000 },
+		{ id = "emerald", name = { en = "Emerald", ru = "Изумруд" }, color = { 0.05, 0.6, 0.36 }, price = 1400 },
+		{ id = "ruby", name = { en = "Ruby", ru = "Рубин" }, color = { 0.78, 0.06, 0.2 }, price = 2000 },
+		{ id = "champion", name = { en = "Champion", ru = "Чемпион" }, color = { 0.95, 0.96, 1.0 }, stars = 120 },
+		{ id = "carbon", name = { en = "Carbon", ru = "Карбон" }, color = { 0.2, 0.21, 0.24 }, medals = 40 },
 		{ id = "gold", name = { en = "Golden", ru = "Золотой" }, color = { 0.93, 0.62, 0.08 }, rewarded = true },
 	},
 	wheel = {
@@ -35,13 +43,24 @@ M.list = {
 		{ id = "neon", name = { en = "Neon", ru = "Неон" }, tint = { 0.32, 1.0, 0.86 }, price = 150 },
 		{ id = "magma", name = { en = "Magma", ru = "Магма" }, tint = { 1.0, 0.46, 0.16 }, price = 210 },
 		{ id = "monster", name = { en = "Monster", ru = "Монстр" }, tint = { 0.26, 0.27, 0.32 }, scale = 1.18, price = 280 },
+		{ id = "candy", name = { en = "Candy", ru = "Леденец" }, tint = { 1.0, 0.45, 0.72 }, price = 450 },
+		{ id = "jade", name = { en = "Jade", ru = "Нефрит" }, tint = { 0.3, 0.85, 0.5 }, price = 700 },
+		{ id = "royal", name = { en = "Royal", ru = "Королевские" }, tint = { 0.62, 0.36, 1.0 }, price = 1200 },
+		{ id = "platinum", name = { en = "Platinum", ru = "Платина" }, tint = { 1.25, 1.27, 1.32 }, medals = 15 },
+		{ id = "bigfoot", name = { en = "Bigfoot", ru = "Бигфут" }, tint = { 1.2, 0.86, 0.25 }, scale = 1.18, price = 2600 },
 	},
 	topper = {
 		{ id = "none", name = { en = "None", ru = "Без" }, price = 0 },
+		{ id = "cone", name = { en = "Traffic cone", ru = "Конус" }, visual = "topper_cone", mount = "roof", price = 90 },
 		{ id = "beacon", name = { en = "Beacon", ru = "Маячок" }, visual = "topper_beacon", mount = "roof", price = 120 },
 		{ id = "duck", name = { en = "Ducky", ru = "Уточка" }, visual = "topper_duck", mount = "roof", price = 160 },
 		{ id = "spoiler", name = { en = "Spoiler", ru = "Спойлер" }, visual = "spoiler", mount = "rear", price = 220 },
 		{ id = "hat", name = { en = "Cowboy hat", ru = "Шляпа" }, visual = "topper_hat", mount = "roof", price = 260 },
+		{ id = "propeller", name = { en = "Propeller cap", ru = "Пропеллер" }, visual = "topper_propeller", mount = "roof", price = 500 },
+		{ id = "party", name = { en = "Party hat", ru = "Колпак" }, visual = "topper_party", mount = "roof", gift = true },
+		{ id = "cat", name = { en = "Cat", ru = "Кот" }, visual = "topper_cat", mount = "roof", price = 1300 },
+		{ id = "rocket", name = { en = "Rocket", ru = "Ракета" }, visual = "topper_rocket", mount = "rear", price = 2200 },
+		{ id = "crown", name = { en = "Crown", ru = "Корона" }, visual = "topper_crown", mount = "roof", price = 3500 },
 	},
 }
 
@@ -57,7 +76,7 @@ for kind, list in pairs(M.list) do
 	for _, item in ipairs(list) do
 		item.kind = kind
 		item.key = key(kind, item.id)
-		item.default = item.price == 0 and not item.stars and not item.rewarded
+		item.default = item.price == 0
 		local extra = NAMES.skins[kind] and NAMES.skins[kind][item.id]
 		if extra then
 			for lang, text in pairs(extra) do item.name[lang] = text end
@@ -96,10 +115,12 @@ function M.default_id(kind)
 end
 
 -- How the unlock is described in the garage.
---   { kind = "owned" } / { kind = "price", value = 140 } / { kind = "stars", value = 18 } / { kind = "rewarded" }
+--   { kind = "price", value = 140 }, the other kinds: owned / stars / medals / gift / rewarded
 function M.unlock(item)
 	if item.rewarded then return { kind = "rewarded", value = 0 } end
 	if item.stars then return { kind = "stars", value = item.stars } end
+	if item.medals then return { kind = "medals", value = item.medals } end
+	if item.gift then return { kind = "gift", value = 0 } end
 	if (item.price or 0) > 0 then return { kind = "price", value = item.price } end
 	return { kind = "owned", value = 0 }
 end

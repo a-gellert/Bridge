@@ -8,6 +8,7 @@ local vehicles = require("game.config.vehicles")
 local progress = require("game.core.progress")
 local Blueprint = require("game.bridge.blueprint")
 local camera = require("world.camera")
+local framing = require("world.framing")
 local layout = require("gui.layout")
 local ads = require("platform.ads")
 local haptics = require("platform.haptics")
@@ -36,6 +37,8 @@ function M.refresh(app)
 	local cost, budget = bp:cost(), bp.budget
 	ui.set_label(h.budget_txt, h.budget_comp, "$" .. i18n.money(cost) .. " / $" .. i18n.money(budget))
 	ui.set_bar(h.budget_bar, cost / budget, budget_color(cost / budget))
+	-- the medal goes out as soon as the bridge costs more than its price
+	if h.medal then gui.set_color(h.medal, cost <= session.level.par and ui.YELLOW or ui.STAR_OFF) end
 	for id, b in pairs(h.mats) do
 		local sel = session.tool == "build" and session.material == id
 		gui.set_color(b.node, sel and ui.YELLOW or ui.PANEL_LT)
@@ -87,7 +90,7 @@ local function mat_button(app, parent, x, y, w, bh, m)
 		-- sticker inside the tile's corner (it used to hang over the neighbouring button)
 		local bw2, bh2 = app.portrait and 60 or 50, app.portrait and 26 or 22
 		local badge = ui.panel(node, w / 2 - bw2 / 2 - 4, bh / 2 - bh2 / 2 - 4, bw2, bh2, ui.RED, 10)
-		ui.text(badge, i18n.t("new_badge"), 0, 1, app.portrait and 18 or 15, ui.WHITE)
+		ui.label(badge, i18n.t("new_badge"), 0, 1, app.portrait and 18 or 15, ui.WHITE, bw2 - 8)
 		ui.pulse(badge, 1.1, 0.5)
 	end
 	ui.button(node, function()
@@ -113,17 +116,72 @@ local function veh_button(app, parent, x, y, w, bh, v)
 	return node
 end
 
-local function hint(app)
-	ads.offer_visible("hint")
-	ads.rewarded("hint", function(ok)
-		if ok and session.state == "build" then
+local function close_help()
+	if h.help then
+		ui.delete(h.help)
+		h.help = nil
+	end
+end
+
+-- Hint popup: a dashed plan to build yourself, or the finished bridge. One video each; the very
+-- first help of a profile is free, so the player learns what the bulb does before paying for it.
+local function open_help(app)
+	if h.help then return end
+	local free = not progress.get("help_used")
+	local function pay(placement, apply)
+		close_help()
+		if free then
+			progress.set_setting("help_used", true)
+			apply()
+			M.refresh(app)
+			return
+		end
+		ads.rewarded(placement, function(ok)
+			if ok and session.state == "build" then
+				apply()
+				M.refresh(app)
+			elseif not ok then
+				app.toast(i18n.t("reward_failed"), ui.RED)
+			end
+		end)
+	end
+	local rows = {
+		{ id = "plan", icon = "hint", color = ui.ORANGE, hide = session.plan, apply = function()
+			session.show_plan()
+			if h.tip then -- the banner would cover the top of the plan
+				gui.set_enabled(h.tip, false)
+				h.tip = nil
+			end
+			app.toast(i18n.t("plan_on"), ui.GREEN)
+		end },
+		{ id = "build", icon = "wrench", color = ui.PURPLE, apply = function()
 			session.apply_hint()
 			app.toast(i18n.t("hint_used"), ui.GREEN)
-			M.refresh(app)
-		elseif not ok then
-			app.toast(i18n.t("reward_failed"), ui.RED)
+		end },
+	}
+	if rows[1].hide then table.remove(rows, 1) end
+	local pw, rh, gap = math.min(640, app.vw - 40), 124, 14
+	local ph = 96 + #rows * (rh + gap) + 86
+	local dim, panel = ui.modal(app, pw, ph)
+	ui.label(panel, i18n.t("help_title"), 0, ph / 2 - 48, 36, ui.YELLOW, pw - 60)
+	for i, r in ipairs(rows) do
+		local w = pw - 48
+		local placement = r.id == "build" and "hint" or "plan"
+		if not free then ads.offer_visible(placement) end
+		local node = ui.btn(panel, 0, ph / 2 - 96 - rh / 2 - (i - 1) * (rh + gap), w, rh, "", function()
+			pay(placement, r.apply)
+		end, { color = r.color })
+		ui.icon(node, r.icon, -w / 2 + 50, 4, 56, ui.WHITE)
+		ui.label(node, i18n.t("help_" .. r.id), -w / 2 + 94, rh / 2 - 32, 28, ui.WHITE, w - 220, 1, gui.PIVOT_W)
+		ui.label(node, i18n.t("help_" .. r.id .. "_d"), -w / 2 + 94, -16, 21, ui.WHITE, w - 220, 2, gui.PIVOT_W)
+		if free then
+			ui.label(node, i18n.t("free"), w / 2 - 62, 4, 22, ui.WHITE, 104)
+		else
+			ui.icon(node, "video", w / 2 - 48, 4, 46, ui.WHITE)
 		end
-	end)
+	end
+	ui.btn(panel, 0, -ph / 2 + 46, 240, 64, i18n.t("close"), close_help, { size = 24 })
+	h.help = dim
 end
 
 function M.build(app, root)
@@ -135,7 +193,7 @@ function M.build(app, root)
 	-- First-level onboarding: zero text and zero secondary tools. Only Road + GO are on
 	-- screen until the player has crossed 1-1 once.
 	local onboarding = session.tutorial == true
-	local show_hint = not onboarding
+	local show_hint = not onboarding and not session.challenge -- the level of the day is played alone
 	local show_erase = not onboarding
 	local show_vehicles = not onboarding
 	-- the top bar needs ~1180 units for one row; the bottom bar only as much as its buttons take,
@@ -158,13 +216,16 @@ function M.build(app, root)
 	ui.btn(top, -tw / 2 + (tstk and 54 or 50), row1, tstk and 88 or 80, math.max(bh_top, 68), "", function()
 		session.exit_to_menu()
 	end, { icon = "home", icon_size = 40 })
-	local title = lvl.id .. "  " .. i18n.pick(lvl.name)
+	local title = lvl.id .. "  " .. i18n.t("challenge_title")
+	if not session.challenge then title = lvl.id .. "  " .. i18n.pick(lvl.name) end
 	local stars = progress.stars(lvl.id)
-	-- rewarded hint: an ad marker in the corner tells the player a video plays
+	-- the bulb opens the help popup; the ad marker says that the help costs a video
 	local function hint_button(x, y, w, bh, isz)
-		local node = ui.btn(top, x, y, w, bh, "", function() hint(app) end, { icon = "hint", icon_size = isz, color = ui.ORANGE })
-		local badge = ui.box(node, "circle", w / 2 - 13, bh / 2 - 12, 24, 24, ui.PURPLE)
-		ui.icon(badge, "video", 0, 0, 16, ui.WHITE)
+		local node = ui.btn(top, x, y, w, bh, "", function() open_help(app) end, { icon = "hint", icon_size = isz, color = ui.ORANGE })
+		if progress.get("help_used") then
+			local badge = ui.box(node, "circle", w / 2 - 13, bh / 2 - 12, 24, 24, ui.PURPLE)
+			ui.icon(badge, "video", 0, 0, 16, ui.WHITE)
+		end
 		h.hint_btn = node
 		if progress.fail_streak(lvl.id) >= 3 then
 			gui.set_color(node, ui.YELLOW)
@@ -187,8 +248,16 @@ function M.build(app, root)
 	local bx = tstk and (-tw / 2 + 12 + bw / 2) or (tw / 2 - 266 - bw / 2)
 	local pill = ui.panel(top, bx, row2, bw, 62, ui.hex("#151926", 0.8), 26)
 	ui.icon(pill, "coin", -bw / 2 + 32, 0, 40, ui.STAR)
-	h.budget_txt, h.budget_comp = ui.label(pill, "", 14, 10, 26, ui.WHITE, bw - 90)
-	h.budget_bar = ui.bar(pill, 14, -16, bw - 90, 12, ui.GREEN, ui.hex("#3A4360", 0.95))
+	-- medal price: a mark on the bar and a medal that goes out once the bridge costs more
+	local medal = lvl.par and not session.challenge and not onboarding and lvl.par < lvl.budget
+	local bar_w, bar_x = bw - (medal and 124 or 90), medal and -2 or 14
+	h.budget_txt, h.budget_comp = ui.label(pill, "", bar_x, 10, 26, ui.WHITE, bar_w)
+	h.budget_bar = ui.bar(pill, bar_x, -16, bar_w, 12, ui.GREEN, ui.hex("#3A4360", 0.95))
+	if medal then
+		ui.box(h.budget_bar.holder, "white", -bar_w / 2 + bar_w * lvl.par / session.blueprint.budget, 0, 4, 18, ui.YELLOW)
+		h.medal = ui.icon(pill, "medal", bw / 2 - 28, 0, 42, ui.YELLOW)
+		ui.button(h.medal, function() app.toast(i18n.f("medal_goal", i18n.money(lvl.par)), ui.YELLOW) end)
+	end
 	-- undo / clear (/ hint in landscape); clear needs a second tap within 2 s
 	local bw_btn = tstk and 88 or 80
 	local bx2 = tstk and (tw / 2 - 166) or (tw / 2 - 210)
@@ -278,11 +347,10 @@ function M.build(app, root)
 	h.free_lo, h.free_hi = mb + bottom_h + 34, vh - mt - top_h - 34
 	app.hud_bottom = mb + bottom_h -- toasts sit just above the bottom bar
 
-	-- quick "fit the whole build zone" button (after panning / zooming away)
+	-- "fit" button: back to the build zone after panning; pressed again it shows the whole way
 	local fit_size = (app.portrait or app.touch) and 80 or 62
 	ui.round(root, ml + 11 + fit_size / 2, mb + bottom_h + 19 + fit_size / 2, fit_size, "fit", function()
-		local a = session.level.area or { session.level.start, -4, session.level.finish, 6 }
-		camera.fit(a[1] - 1.5, a[2] - 1, a[3] + 1.5, a[4] + 1.5, false)
+		framing.toggle(session.level)
 	end, { color = ui.PANEL, icon_size = 30 })
 
 	-- ghost info label (length / price / error), positioned every frame
@@ -427,8 +495,8 @@ function M.on_event(app, e)
 		if session.tutorial and session.tutorial_ready() then
 			app.toast(i18n.t("plan_done"), ui.GREEN)
 		end
-		if session.guide and session.guide_done() then
-			app.toast(i18n.t("plan_done"), ui.CYAN)
+		if (session.guide or session.plan) and session.guide_done() then
+			app.toast(i18n.t("plan_done"), ui.GREEN)
 		end
 	elseif id == "erased" then
 		audio.play("erase", 0.6)
@@ -447,6 +515,10 @@ function M.on_key(app, action_id, action)
 	if not action.pressed then return false end
 	local name = app.key_names[action_id]
 	if not name then return false end
+	if h.help then
+		if name == "back" then close_help() end
+		return true
+	end
 	if name == "go" then
 		launch(app)
 	elseif name == "undo" then

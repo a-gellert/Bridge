@@ -38,6 +38,7 @@ M.WEDGE_SLIP_TIME = 1.6    -- seconds of being wedged over water before the vehi
 M.WEDGE_SLIP_VX = 4.0      -- clearance nudge (m/s) that frees a nose caught on a cliff edge
 M.WEDGE_SLIP_VY = 2.0      -- downward part of the same nudge (m/s)
 M.PORTAL_RADIUS = 1.25
+M.COIN_RADIUS = 1.25        -- m from the vehicle centre: a road coin is picked up
 M.PORTAL_COOLDOWN = 0.6
 M.PORTAL_FLOOR = 1.2       -- portal ring center height above the floor it stands on
 

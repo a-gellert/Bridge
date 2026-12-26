@@ -1,4 +1,4 @@
--- Garage: spend leftover budget dollars on chassis paint, wheels and roof toppers.
+-- Garage: spend the money from the levels on chassis paint, wheels and roof toppers.
 -- Nothing here touches physics; skins only tint/attach visuals.
 local ui = require("gui.ui")
 local i18n = require("game.core.i18n")
@@ -8,6 +8,8 @@ local vehicles = require("game.config.vehicles")
 local achievements = require("game.core.achievements")
 local layout = require("gui.layout")
 local ads = require("platform.ads")
+local daily = require("game.core.daily")
+local economy = require("game.config.economy")
 local poki = require("platform.poki")
 local events = require("game.core.events")
 local audio = require("platform.audio")
@@ -55,12 +57,20 @@ local function unlock(app, kind, vehicle, item)
 	end
 	local u = skins.unlock(item)
 	if u.kind == "stars" then
-		if progress.total_stars() >= u.value and (not item.chapter or progress.any_chapter_full()) then
-			progress.grant_skin(item.key)
-		else
+		if progress.total_stars() < u.value then
 			app.toast(i18n.f("need_stars", u.value), ui.YELLOW)
 			return
 		end
+		progress.grant_skin(item.key)
+	elseif u.kind == "medals" then
+		if progress.medal_count() < u.value then
+			app.toast(i18n.f("need_medals", u.value), ui.YELLOW)
+			return
+		end
+		progress.grant_skin(item.key)
+	elseif u.kind == "gift" then
+		app.toast(i18n.t("need_gift"), ui.YELLOW)
+		return
 	elseif u.kind == "rewarded" then
 		ads.offer_visible("garage_" .. item.key)
 		ads.rewarded("garage_" .. item.key, function(ok)
@@ -126,7 +136,13 @@ local function card(app, root, x, y, w, h, kind, vehicle, item)
 		-- a price the wallet cannot pay yet reads as unavailable
 		if progress.wallet() < u.value then color = ui.hex("#FF8A8E") end
 	elseif u.kind == "stars" then
-		tag = item.chapter and i18n.t("unlock_chapter") or i18n.f("unlock_stars", u.value)
+		tag = i18n.f("unlock_stars", u.value)
+		if progress.total_stars() < u.value then color = ui.DIM end
+	elseif u.kind == "medals" then
+		tag = i18n.f("unlock_medals", u.value)
+		if progress.medal_count() < u.value then color = ui.DIM end
+	elseif u.kind == "gift" then
+		tag, color = i18n.t("unlock_gift"), ui.DIM
 	elseif u.kind == "rewarded" then
 		tag, color = i18n.t("unlock_rewarded"), ui.hex("#B9A4FF")
 	end
@@ -173,6 +189,7 @@ function M.build(app, root)
 		local sel = v.id == vehicle
 		local node = ui.btn(root, x, vy, vw3, tab_h, i18n.t(v.name_key), function()
 			app.garage_vehicle = v.id
+			app.garage_page = nil
 			app.rebuild()
 		end, { icon = v.icon, icon_size = 58, color = sel and ui.BLUE or ui.PANEL_LT, size = 22 })
 		ui.pop(node, 0.02 * i)
@@ -187,27 +204,78 @@ function M.build(app, root)
 		local sel = k == kind
 		ui.btn(root, x, ky, kw, kind_h, i18n.t("kind_" .. k), function()
 			app.garage_kind = k
+			app.garage_page = nil
 			app.rebuild()
 		end, { icon = KIND_ICON[k], icon_size = 36, color = sel and ui.PURPLE or ui.PANEL_LT, size = 22 })
 	end
 
-	-- item grid
+	-- item grid: pages of two rows (four on a phone held upright)
 	local list = skins.list_of(kind)
 	local cols = app.portrait and 3 or (top_w < 1000 and 4 or 5)
-	local rows = math.ceil(#list / cols)
+	local rows = app.portrait and 4 or 2
+	local per_page = cols * rows
+	local pages = math.max(1, math.ceil(#list / per_page))
+	local page = app.garage_page
+	if not page then
+		-- open on the page with the equipped item
+		page = 1
+		for i, item in ipairs(list) do
+			if selected(vehicle, kind, item) then page = math.ceil(i / per_page) end
+		end
+	end
+	page = math.max(1, math.min(pages, page))
+	app.garage_page = page
 	local gap = 12
 	local area_top = ky - kind_h / 2 - 12
-	local area_bottom = mb + 16
+	local area_bottom = mb + 88
 	local card_w = math.min(260, (top_w - (cols - 1) * gap) / cols)
 	local card_h = math.min(app.portrait and 220 or 200, (area_top - area_bottom - (rows - 1) * gap) / rows)
 	local grid_h = rows * card_h + (rows - 1) * gap
 	local y0 = area_top - math.max(0, (area_top - area_bottom - grid_h) / 2) - card_h / 2
-	for i, item in ipairs(list) do
-		local k = i - 1
+	for k = 0, per_page - 1 do
+		local item = list[(page - 1) * per_page + k + 1]
+		if not item then break end
 		local col, row = k % cols, math.floor(k / cols)
 		local x = vw / 2 + (col - (cols - 1) / 2) * (card_w + gap)
 		local y = y0 - row * (card_h + gap)
 		card(app, root, x, y, card_w, card_h, kind, vehicle, item)
+	end
+
+	-- bottom row: pages on the left, money for a video on the right (a few times a day)
+	local by, bh = mb + 42, app.touch and 72 or 64
+	local fund = daily.fund_left() > 0 and progress.next_purchase() ~= nil
+	local px = fund and vw / 2 - math.min(top_w, 1100) / 2 + 160 or vw / 2
+	if pages > 1 then
+		local pill = ui.panel(root, px, by, 110, 56, ui.PANEL, 24)
+		ui.text(pill, page .. " / " .. pages, 0, 2, 24, ui.WHITE)
+		for _, d in ipairs({ -1, 1 }) do
+			local ok = page + d >= 1 and page + d <= pages
+			local node = ui.btn(root, px + d * 108, by, 92, bh, "", function()
+				app.garage_page = page + d
+				app.rebuild()
+			end, { color = ok and ui.BLUE or ui.CARD, icon = d < 0 and "back" or "next", icon_size = 34, disabled = not ok, silent = not ok })
+			if not ok then gui.set_color(node, ui.hex("#2A3044", 0.9)) end
+		end
+	end
+	if fund then
+		if not app.fund_seen then
+			app.fund_seen = true
+			ads.offer_visible("fund")
+		end
+		local fw = math.min(340, top_w - 340)
+		ui.btn(root, vw / 2 + math.min(top_w, 1100) / 2 - fw / 2, by, fw, bh, i18n.f("fund_offer", economy.FUND), function()
+			ads.rewarded("fund", function(ok)
+				local cash = ok and daily.take_fund() or 0
+				if cash > 0 then
+					audio.play("purchase", 0.8)
+					haptics.purchase()
+					app.toast_next = { text = i18n.f("salary_gain", cash), color = ui.GREEN }
+					app.rebuild()
+				elseif not ok then
+					app.toast(i18n.t("reward_failed"), ui.RED)
+				end
+			end)
+		end, { icon = "video", icon_size = 34, color = ui.PURPLE, size = 24 })
 	end
 end
 

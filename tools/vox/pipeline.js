@@ -167,7 +167,8 @@ function readGlb(root, id) {
 
 // mesh -> .vox (and the sidecar), then .gltf
 function buildFromMesh(root, id, mesh, opts = {}) {
-  const volume = voxelize(mesh, opts);
+  // hand-authored models (tools/gen/models.js Grid) bring their exact voxel grid
+  const volume = mesh.volume || voxelize(mesh, opts);
   const written = writeVoxFromGrid(root, id, volume);
   const info = buildGltf(root, id);
   return { ...info, written };

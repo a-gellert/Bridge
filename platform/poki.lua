@@ -172,6 +172,8 @@ function M.rewarded_break(on_done, size)
 		if s.REWARDED_BREAK_START ~= nil and status == s.REWARDED_BREAK_START then
 			set_ad(true)
 		else
+			-- the player has just watched a whole video: the next interstitial waits its full turn
+			if status == s.REWARDED_BREAK_SUCCESS then last_break = now() end
 			finish(status == s.REWARDED_BREAK_SUCCESS)
 		end
 	end)

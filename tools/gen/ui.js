@@ -199,6 +199,39 @@ const GLYPHS = {
     c.erase(SDF.line(14, 16, 82, 84, 16));
     c.draw(SDF.line(18, 20, 78, 80, 8), W);
   }),
+  // thrift medal: a ribbon and a disc with "$"
+  medal: () => icon((c) => {
+    c.draw(SDF.poly([[22, 6], [42, 6], [54, 40], [38, 46]]), G2);
+    c.draw(SDF.poly([[74, 6], [54, 6], [42, 40], [58, 46]]), W);
+    c.erase(SDF.circle(48, 62, 32));
+    c.draw(SDF.circle(48, 62, 28), W);
+    c.draw(SDF.circle(48, 62, 20), G2);
+    c.draw(SDF.star(48, 63, 16, 7), W);
+  }),
+  // daily gift: a box with a bow
+  gift: () => icon((c) => {
+    c.draw(SDF.sub(SDF.ring(36, 24, 11, 8), SDF.rect(36, 40, 16, 6)), W);
+    c.draw(SDF.sub(SDF.ring(60, 24, 11, 8), SDF.rect(60, 40, 16, 6)), W);
+    c.draw(SDF.rect(48, 43, 38, 9, 4), W);
+    c.draw(SDF.rect(48, 71, 32, 17, 4), W);
+    c.erase(SDF.rect(48, 54, 38, 1.8));
+    c.erase(SDF.union(SDF.rect(42, 64, 1.8, 26), SDF.rect(54, 64, 1.8, 26)));
+  }),
+  // level of the day / missions: a target with an arrow
+  target: () => icon((c) => {
+    c.draw(SDF.ring(44, 52, 34, 9), W);
+    c.draw(SDF.ring(44, 52, 18, 8), W);
+    c.erase(SDF.line(44, 52, 84, 12, 17));
+    c.draw(SDF.line(44, 52, 78, 18, 8), W);
+    c.draw(SDF.poly([[70, 26], [70, 12], [82, 2], [84, 12], [94, 14], [84, 26]]), W);
+    c.draw(SDF.circle(44, 52, 6), W);
+  }),
+  // skip a level: fast forward to a bar
+  skip: () => icon((c) => {
+    c.draw(SDF.poly([[12, 20], [44, 48], [12, 76]]), W);
+    c.draw(SDF.poly([[42, 20], [74, 48], [42, 76]]), W);
+    c.draw(SDF.rect(80, 48, 5.5, 28, 2.5), W);
+  }),
   // rewarded video: a screen with a play button
   video: () => icon((c) => {
     c.draw(SDF.rect(48, 48, 38, 28, 8), W);

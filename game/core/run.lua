@@ -114,6 +114,9 @@ function M.new(level, geo, blueprint, vehicle_id)
 	self.slowmo_t = 0
 	self.slowmo_cd = 0
 	self.max_stress = 0
+	-- road coins picked up in this run: [index] = true (they only count when the vehicle arrives)
+	self.coins = {}
+	self.coin_n = 0
 	return self
 end
 
@@ -190,6 +193,23 @@ local function check_portals(self)
 	end
 end
 
+local function collect_coins(self)
+	local list = self.level.coins
+	if not list or self.coin_n >= #list then return end
+	local cx, cy = self.vehicle:center()
+	local r2 = tuning.COIN_RADIUS * tuning.COIN_RADIUS
+	for i, c in ipairs(list) do
+		if not self.coins[i] then
+			local dx, dy = cx - c[1], cy - c[2]
+			if dx * dx + dy * dy < r2 then
+				self.coins[i] = true
+				self.coin_n = self.coin_n + 1
+				emit(self, { type = "coin", index = i, x = c[1], y = c[2], n = self.coin_n, total = #list })
+			end
+		end
+	end
+end
+
 local function judge(self, dt)
 	local level = self.level
 	local v = self.vehicle
@@ -249,6 +269,7 @@ local function judge(self, dt)
 			finish(self, M.FAILED, "stuck")
 			return
 		end
+		collect_coins(self)
 		check_portals(self)
 	end
 end

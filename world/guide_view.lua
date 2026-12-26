@@ -1,6 +1,8 @@
--- Post-failure brace hint: after two consecutive collapses on levels 3-5, the non-deck
--- beams of the reference solution (the struts / triangles that hold the deck up) are drawn
--- as pulsing dashed lines. It is never shown on entry and vanishes on the first screen touch.
+-- Dashed beams of the reference solution over the build grid. Two uses:
+--   session.guide  post-failure brace hint: after two consecutive collapses on levels 3-5 the
+--                  non-deck beams (struts / triangles) pulse until the first screen touch.
+--   session.plan   the whole bridge, chosen in the hint popup: stays until the level is left,
+--                  every beam in the colour of its material.
 local spawn = require("world.spawn")
 local materials = require("game.config.materials")
 local tuning = require("game.config.tuning")
@@ -14,7 +16,7 @@ local CORE = { 0.55, 1.0, 0.68 }
 local GLOW = { 0.20, 0.95, 0.42 }
 local DASH_LEN, GAP, WIDTH, GLOW_W = 0.55, 0.25, 0.22, 0.58
 
-local bars = {} -- solution index -> { mat, segments = { { core = go, glow = go } } }
+local bars = {} -- solution index -> { mat, core, glow, segments = { { core = go, glow = go } } }
 local active = false
 local t = 0
 
@@ -58,8 +60,10 @@ end
 
 -- Reconcile the hint with the design: a brace the player already repeated loses its dashes.
 function M.sync(session)
-	local show = session and session.state == "build" and session.guide
-		and session.level and session.level.brace_hint and session.level.solution ~= nil
+	local level = session and session.level
+	local plan = session and session.plan
+	local show = level and level.solution ~= nil and session.state == "build"
+		and (plan or (session.guide and level.brace_hint))
 	active = show and true or false
 	if not show then
 		clear()
@@ -68,14 +72,19 @@ function M.sync(session)
 	local sol = session.level.solution
 	for i, s in ipairs(sol) do
 		local mat = materials.get(s[1])
-		local brace = mat and not mat.drivable and math.abs(s[5] - s[3]) > 0.01
-		if not brace or session.guide_has_beam(s) then
+		local wanted = mat and (plan or (not mat.drivable and math.abs(s[5] - s[3]) > 0.01))
+		if not wanted or session.guide_has_beam(s) then
 			remove(i)
 		else
 			local rec = bars[i]
 			if not rec or rec.mat ~= s[1] then
 				remove(i)
-				rec = { mat = s[1], segments = {} }
+				rec = { mat = s[1], segments = {}, core = CORE, glow = GLOW }
+				if plan then
+					local c = mat.color
+					rec.glow = c
+					rec.core = { 0.45 + c[1] * 0.55, 0.45 + c[2] * 0.55, 0.45 + c[3] * 0.55 }
+				end
 				bars[i] = rec
 				add_dashes(rec, s)
 			end
@@ -93,8 +102,9 @@ function M.update(dt)
 	local k = 0.62 + 0.38 * sin(t * 4.2)
 	for _, rec in pairs(bars) do
 		for _, seg in ipairs(rec.segments) do
-			spawn.tint(seg.glow, GLOW[1], GLOW[2], GLOW[3], 0.10 + 0.10 * k)
-			spawn.tint(seg.core, CORE[1], CORE[2], CORE[3], 0.65 + 0.35 * k)
+			local c, g = rec.core, rec.glow
+			spawn.tint(seg.glow, g[1], g[2], g[3], 0.10 + 0.10 * k)
+			spawn.tint(seg.core, c[1], c[2], c[3], 0.65 + 0.35 * k)
 		end
 	end
 end

@@ -2,10 +2,16 @@
 -- achievements and settings. Pure Lua. The storage backend is injected by platform/boot.lua.
 local levels = require("game.levels.levels")
 local skins = require("game.config.skins")
+local economy = require("game.config.economy")
 
 local M = {}
 
 local VERSION = 1
+-- Bumped when the campaign's terrain changes: stars and money stay, bridges and records that belong
+-- to the old terrain are dropped (levels in KEEP_DESIGNS did not change).
+local CAMPAIGN = 4
+local KEEP_DESIGNS = { ["1-1"] = true, ["1-2"] = true, ["1-3"] = true, ["1-4"] = true, ["1-5"] = true,
+	["1-6"] = true, ["1-7"] = true, ["1-8"] = true }
 local storage = {
 	load = function() return nil end,
 	save = function() end,
@@ -21,6 +27,7 @@ local function default_stats()
 	return {
 		attempts = 0, runs = 0, wins = 0, losses = 0, crashes = 0,
 		built = 0, erased = 0, portals = 0, bounces = 0, boosts = 0, tricks = 0, stunt_score = 0,
+		clean = 0, coins = 0, medals = 0, stars = 0, moto = 0, car = 0, truck = 0, challenges = 0,
 	}
 end
 
@@ -34,7 +41,10 @@ end
 local function default()
 	return {
 		version = VERSION,
-		levels = {},      -- [id] = { stars = 0..3, best_cost = number|nil, attempts = n, fails = n }
+		campaign = CAMPAIGN,
+		-- [id] = { stars = 0..3, best_cost, attempts, fails, paid = best salary paid so far, medal = true,
+		--          coins = { [i] = true }, hinted = true (the hint built the bridge), skipped = true }
+		levels = {},
 		designs = {},     -- [id] = serialized blueprint
 		sound = true,
 		music = true,
@@ -48,11 +58,24 @@ local function default()
 		achievements = {}, -- [id] = true
 		ftue = {},        -- [step] = true: one-shot FTUE analytics already reported
 		stats = default_stats(),
+		gift = { step = 0, day = 0 },                -- visit calendar (game/core/daily.lua)
+		challenge = { day = 0, done = false },       -- level of the day
+		missions = { active = {}, tier = {}, cursor = 1 }, -- game/core/missions.lua
+		fund = { day = 0, n = 0 },                   -- garage money for a video, per day
 	}
 end
 
 local function merge_defaults(d)
 	local def = default()
+	if d.campaign ~= CAMPAIGN then
+		d.campaign = CAMPAIGN
+		for id in pairs(d.designs or {}) do
+			if not KEEP_DESIGNS[id] then d.designs[id] = nil end
+		end
+		for id, st in pairs(d.levels or {}) do
+			if not KEEP_DESIGNS[id] then st.best_cost = nil end
+		end
+	end
 	for k, v in pairs(def) do
 		if d[k] == nil then d[k] = v end
 	end
@@ -123,17 +146,45 @@ function M.level_unlocked(index)
 	local lvl = levels.list[index]
 	if not lvl then return false end
 	if index == lvl.chapter.first then return true end
-	return M.stars(levels.list[index - 1].id) > 0
+	local prev = levels.list[index - 1].id
+	return M.stars(prev) > 0 or M.skipped(prev)
 end
 
--- First unlocked level without stars along the player path (levels.path), else the last
--- level played.
+-- A level the player gave up on: the next one is open, the stars can still be earned later.
+function M.skipped(id)
+	local st = ensure().levels[id]
+	return st ~= nil and st.skipped == true and (st.stars or 0) == 0
+end
+
+function M.skip_level(id)
+	local st = M.level_state(id)
+	st.skipped = true
+	st.fails = 0
+	M.save()
+end
+
+-- First unlocked level without stars along the player path (levels.path), then the skipped
+-- ones, else the last level played.
 function M.next_level()
+	local skipped
 	for _, i in ipairs(levels.path) do
-		if M.level_unlocked(i) and M.stars(levels.list[i].id) == 0 then return i end
+		local id = levels.list[i].id
+		if M.level_unlocked(i) and M.stars(id) == 0 then
+			if not M.skipped(id) then return i end
+			skipped = skipped or i
+		end
 	end
 	local d = ensure()
-	return math.max(1, math.min(levels.COUNT, d.last_level or 1))
+	return skipped or math.max(1, math.min(levels.COUNT, d.last_level or 1))
+end
+
+-- Campaign indices of the solved levels, in path order.
+function M.solved()
+	local out = {}
+	for _, i in ipairs(levels.path) do
+		if M.stars(levels.list[i].id) > 0 then out[#out + 1] = i end
+	end
+	return out
 end
 
 -- Where the biome card sends the player after the last level of a block: the first unlocked
@@ -143,15 +194,24 @@ function M.next_biome_level(index)
 	if not lvl then return nil end
 	for _, i in ipairs(levels.path) do
 		if levels.list[i].chapter_index ~= lvl.chapter_index
-			and M.level_unlocked(i) and M.stars(levels.list[i].id) == 0 then
+			and M.level_unlocked(i) and M.stars(levels.list[i].id) == 0
+			and not M.skipped(levels.list[i].id) then
 			return i
 		end
 	end
 	return nil
 end
 
+-- Salary of a win: a cheap bridge, a strong vehicle and an unbroken deck. Relative to the budget,
+-- so a late level pays like an early one and the garage prices keep their meaning.
+function M.salary(budget, cost, stars, clean)
+	local saved = math.max(0, math.floor((1 - cost / math.max(1, budget)) * 100))
+	return math.min(economy.SAVED_MAX, saved) + stars * economy.STAR + (clean and economy.CLEAN or 0)
+end
+
 -- Called when a vehicle reaches point B. Returns a summary for the result screen.
--- `opts.clean` = no beam broke, `opts.broken` = beams broken during the run.
+-- `opts.clean` = no beam broke, `opts.stunt_cash`, `opts.coins` = { [i] = true } picked up,
+-- `opts.vehicle` = id for the mission counters.
 function M.record_win(level, vehicle_stars, cost, opts)
 	opts = opts or {}
 	local d = ensure()
@@ -165,16 +225,43 @@ function M.record_win(level, vehicle_stars, cost, opts)
 	d.stats = d.stats or default_stats()
 	d.stats.runs = (d.stats.runs or 0) + 1
 	d.stats.wins = (d.stats.wins or 0) + 1
-	-- leftover budget becomes spendable money, plus a clean-run and a star bonus.
-	-- Replaying an already-solved level pays a small fraction, so skins are not farmed instantly.
-	local first_or_record = prev == 0 or prev_best == nil or cost < prev_best
-	local leftover = math.max(0, (level.budget or 0) - cost)
-	local salary = math.floor(leftover * 0.12) + vehicle_stars * 10
-	if opts.clean then salary = salary + 25 end
+	-- The first win pays in full; a better result pays the difference; a repeat pays a small share,
+	-- so replaying is never punished and never beats playing on.
+	local base = M.salary(level.budget or 0, cost, vehicle_stars, opts.clean)
 	local stunt_cash = math.max(0, math.floor((opts.stunt_cash or 0) + 0.5))
-	salary = salary + stunt_cash
-	if not first_or_record then salary = math.max(5, math.floor(salary * 0.25)) end
-	d.wallet = (d.wallet or 0) + salary
+	local salary
+	if prev == 0 then
+		salary = base + stunt_cash
+	else
+		local paid = st.paid or base -- wins from saves older than `paid`
+		salary = math.max(base - paid, math.floor((base + stunt_cash) * economy.REPLAY), economy.REPLAY_MIN)
+	end
+	st.paid = math.max(st.paid or 0, base)
+	-- road coins: each one pays once, all of them together pay a bonus
+	st.coins = st.coins or {}
+	local new_coins, have = 0, 0
+	for i = 1, #(level.coins or {}) do
+		if opts.coins and opts.coins[i] and not st.coins[i] then
+			st.coins[i] = true
+			new_coins = new_coins + 1
+		end
+		if st.coins[i] then have = have + 1 end
+	end
+	local coin_cash = new_coins * economy.COIN
+	if new_coins > 0 and have == #level.coins then coin_cash = coin_cash + economy.COINS_ALL end
+	-- thrift medal: the player's own bridge (`opts.no_medal` = built by the hint) for the par price
+	local medal = level.par ~= nil and cost <= level.par and not opts.no_medal
+	local new_medal = medal and not st.medal
+	if new_medal then st.medal = true end
+	local medal_cash = new_medal and economy.MEDAL or 0
+	local total = salary + coin_cash + medal_cash
+	d.wallet = (d.wallet or 0) + total
+	local s = d.stats
+	s.clean = (s.clean or 0) + (opts.clean and 1 or 0)
+	s.coins = (s.coins or 0) + new_coins
+	s.medals = (s.medals or 0) + (new_medal and 1 or 0)
+	s.stars = (s.stars or 0) + (st.stars - prev)
+	if opts.vehicle then s[opts.vehicle] = (s[opts.vehicle] or 0) + 1 end
 	M.save()
 	return {
 		stars = st.stars,
@@ -184,7 +271,13 @@ function M.record_win(level, vehicle_stars, cost, opts)
 		new_record = prev_best == nil or cost < prev_best,
 		first_clear = prev == 0,
 		stunt_cash = stunt_cash,
-		salary = salary,
+		new_coins = new_coins,
+		coins_have = have,
+		coin_cash = coin_cash,
+		medal = st.medal == true,
+		new_medal = new_medal,
+		medal_cash = medal_cash,
+		salary = total,
 		wallet = d.wallet,
 	}
 end
@@ -213,6 +306,44 @@ end
 function M.fail_streak(id)
 	local st = ensure().levels[id]
 	return st and st.fails or 0
+end
+
+-- ------------------------------------------------------------------ coins and thrift medals
+function M.has_medal(id)
+	local st = ensure().levels[id]
+	return st ~= nil and st.medal == true
+end
+
+function M.medal_count()
+	local n = 0
+	for _, st in pairs(ensure().levels) do
+		if st.medal then n = n + 1 end
+	end
+	return n
+end
+
+function M.coins_taken(id)
+	local st = ensure().levels[id]
+	return st and st.coins or {}
+end
+
+function M.coin_count(id)
+	local n = 0
+	for _ in pairs(M.coins_taken(id)) do n = n + 1 end
+	return n
+end
+
+-- The hint built this bridge: no medal for it until the player changes it or starts over.
+function M.set_hinted(id, on)
+	local st = M.level_state(id)
+	if (st.hinted or false) == on then return end
+	st.hinted = on or nil
+	M.save()
+end
+
+function M.hinted(id)
+	local st = ensure().levels[id]
+	return st ~= nil and st.hinted == true
 end
 
 function M.stats()
@@ -290,6 +421,19 @@ function M.select_skin(kind, vehicle, id)
 	M.save()
 end
 
+-- What to save for: the cheapest item the player does not own yet (nil = everything bought).
+function M.next_purchase()
+	local best
+	for _, kind in ipairs(skins.kinds) do
+		for _, item in ipairs(skins.list_of(kind)) do
+			if (item.price or 0) > 0 and not M.skin_owned(item.key) and (not best or item.price < best.price) then
+				best = item
+			end
+		end
+	end
+	return best
+end
+
 -- Selected id of a cosmetic category for one vehicle.
 function M.skin_for(kind, vehicle)
 	local d = ensure()
@@ -318,18 +462,6 @@ function M.unlock_achievement(id, reward)
 	if reward and reward > 0 then d.wallet = (d.wallet or 0) + reward end
 	M.save()
 	return true
-end
-
--- Every level of at least one chapter has 3 stars (40 levels per chapter = 120 stars).
-function M.any_chapter_full()
-	for _, ch in ipairs(levels.chapters) do
-		local full = true
-		for i = ch.first, ch.last do
-			if M.stars(levels.list[i].id) < 3 then full = false break end
-		end
-		if full then return true end
-	end
-	return false
 end
 
 function M.design(id)

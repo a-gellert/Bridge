@@ -13,6 +13,7 @@ local Blueprint = require("game.bridge.blueprint")
 local tuning = require("game.config.tuning")
 local themes = require("game.config.themes")
 local camera = require("world.camera")
+local framing = require("world.framing")
 local level_view = require("world.level_view")
 local bridge_view = require("world.bridge_view")
 local guide_view = require("world.guide_view")
@@ -37,16 +38,8 @@ local function level_bounds(level)
 end
 
 local function fit_build(level, immediate, duration)
-	local a = level.area or { level.start, -4, level.finish, 6 }
-	local x0, x1 = a[1] - 1.5, a[3] + 1.5
-	-- show a bit of both banks so the goal is readable
-	local min_w = 14
-	if x1 - x0 < min_w then
-		local c = (x0 + x1) * 0.5
-		x0, x1 = c - min_w * 0.5, c + min_w * 0.5
-	end
 	camera.bounds = level_bounds(level)
-	camera.fit(x0, a[2] - 1, x1, a[4] + 1.5, immediate, duration)
+	framing.show_zone(level, immediate, duration)
 end
 
 -- Decorative scene behind the main menu: the last played level with the player's own bridge
@@ -86,7 +79,8 @@ local function on_level_loaded(self)
 	guide_view.sync(session)
 	tutorial_view.sync(session)
 	vehicle_view.create_preview(level, session.vehicle, session.geo)
-	fit_build(level, true)
+	camera.bounds = level_bounds(level)
+	framing.open(level)
 	-- Level analytics: one start per loaded level. If the previous unresolved level was
 	-- skipped (level screen / debug jump), close it as a fail first.
 	if self.measure_active then poki.level_end(self.measure_id, false) end
@@ -107,7 +101,7 @@ local function handle_event(self, e)
 	local id, d = e.id, e.data
 	if id == "level_loaded" then
 		on_level_loaded(self)
-	elseif id == "design_changed" or id == "hint" then
+	elseif id == "design_changed" or id == "hint" or id == "plan" then
 		if session.blueprint then bridge_view.sync(session.blueprint) end
 		guide_view.sync(session)
 		tutorial_view.sync(session)
@@ -136,6 +130,7 @@ local function handle_event(self, e)
 		fx.clear()
 		stop_engine(self)
 		camera.set_speed_fov(0)
+		level_view.reset_coins()
 		level_view.set_build_helpers(true)
 		bridge_view.sync(session.blueprint)
 		guide_view.sync(session)
@@ -168,6 +163,13 @@ local function handle_event(self, e)
 		haptics.portal()
 		camera.shake(0.08, 0.15)
 		camera.drama(0.6, 0.3)
+	elseif id == "coin" then
+		level_view.take_coin(d.index)
+		fx.coin(d.x, d.y)
+		audio.play("coin", 0.55, 0.9 + d.n * 0.08)
+		haptics.click()
+	elseif id == "mission_ready" then
+		audio.play("achievement", 0.5, 1.15)
 	elseif id == "land" then
 		local p = d.power or 0.3
 		fx.dust(d.x, d.y, themes.get(session.level.theme).ground)
@@ -262,6 +264,8 @@ function init(self)
 	self.measure_active = false
 	self.measure_id = nil
 	self.perf_t, self.perf_n = 0, 0
+	-- QA only: software-rendered screenshots run at a few fps, `bridge.debug_speed=N` catches up
+	self.debug_speed = sys.get_config_int("bridge.debug_speed", 1)
 	camera.set_window(window.get_size())
 	-- the GUI may have started a level before this script subscribed to events
 	if session.state == "menu" then
@@ -279,7 +283,7 @@ end
 function update(self, dt)
 	dt = math.min(dt, 0.1)
 	if not poki.is_ad_active() then
-		session.update(dt)
+		for _ = 1, self.debug_speed do session.update(dt) end
 	end
 	local evs = events.drain("world")
 	if evs then
@@ -301,6 +305,7 @@ function update(self, dt)
 	local state = session.state
 	if state == "build" then
 		camera.set_speed_fov(0)
+		framing.update(dt)
 		bridge_view.update_build(dt, session)
 		guide_view.update(dt)
 		tutorial_view.update(dt, session)

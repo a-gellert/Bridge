@@ -1,5 +1,6 @@
 -- Static level visuals: sky, layered mountains, terrain, water, flags, portals, spikes, decor, grid.
 local spawn = require("world.spawn")
+local progress = require("game.core.progress")
 local themes = require("game.config.themes")
 local tuning = require("game.config.tuning")
 local terrain = require("game.physics.terrain")
@@ -611,6 +612,17 @@ function M.build(level)
 		end
 	end
 
+	-- ---------------------------------------------------------- road coins
+	-- Coins delivered on an earlier run stay as small dim ones, so the player sees what is left.
+	view.coins = {}
+	local taken = progress.coins_taken(level.id)
+	for i, c in ipairs(level.coins or {}) do
+		local s = taken[i] and 0.55 or 1
+		local go = add(gos, spawn.create("coin", c[1], c[2], 0, 0, s, s, s))
+		if taken[i] then spawn.tint(go, 0.62, 0.66, 0.78, 1) end
+		view.coins[i] = { go = go, x = c[1], y = c[2], s = s, phase = i * 0.7 }
+	end
+
 	-- ---------------------------------------------------------- portals & indicator conduits
 	for pi, p in ipairs(level.portals or {}) do
 		for k, side in ipairs({ p[1], p[2] }) do
@@ -852,10 +864,33 @@ function M.flash_portal(x, y)
 	end
 end
 
+function M.take_coin(i)
+	local c = view and view.coins[i]
+	if c and not c.hidden then
+		c.hidden = true
+		spawn.enable(c.go, false)
+	end
+end
+
+-- Back to building: every coin is on the road again.
+function M.reset_coins()
+	for _, c in ipairs(view and view.coins or {}) do
+		if c.hidden then
+			c.hidden = nil
+			spawn.enable(c.go, true)
+		end
+	end
+end
+
 local t_acc = 0
 function M.update(dt)
 	if not view then return end
 	t_acc = t_acc + dt
+	for _, c in ipairs(view.coins) do
+		if not c.hidden then
+			spawn.spin("coin", c.go, c.x, c.y + math.sin(t_acc * 2.4 + c.phase) * 0.06, 0, t_acc * 2.2 + c.phase)
+		end
+	end
 	for i, p in ipairs(view.portals) do
 		local pulse = 0.4 + 0.15 * math.sin(t_acc * 4 + i)
 		if p.flash > 0 then p.flash = math.max(0, p.flash - dt * 2) end

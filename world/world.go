@@ -123,6 +123,41 @@ embedded_components {
   data: "prototype: \"/entities/topper_hat.go\"\n"
 }
 embedded_components {
+  id: "f_coin"
+  type: "factory"
+  data: "prototype: \"/entities/coin.go\"\n"
+}
+embedded_components {
+  id: "f_topper_cone"
+  type: "factory"
+  data: "prototype: \"/entities/topper_cone.go\"\n"
+}
+embedded_components {
+  id: "f_topper_propeller"
+  type: "factory"
+  data: "prototype: \"/entities/topper_propeller.go\"\n"
+}
+embedded_components {
+  id: "f_topper_cat"
+  type: "factory"
+  data: "prototype: \"/entities/topper_cat.go\"\n"
+}
+embedded_components {
+  id: "f_topper_party"
+  type: "factory"
+  data: "prototype: \"/entities/topper_party.go\"\n"
+}
+embedded_components {
+  id: "f_topper_crown"
+  type: "factory"
+  data: "prototype: \"/entities/topper_crown.go\"\n"
+}
+embedded_components {
+  id: "f_topper_rocket"
+  type: "factory"
+  data: "prototype: \"/entities/topper_rocket.go\"\n"
+}
+embedded_components {
   id: "f_block"
   type: "factory"
   data: "prototype: \"/entities/block.go\"\n"

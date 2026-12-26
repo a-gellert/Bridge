@@ -5,17 +5,30 @@ local levels = require("game.levels.levels")
 local Blueprint = require("game.bridge.blueprint")
 local check = require("level_check")
 
+-- SHARD = "i/n" (tests/run.js) simulates only every n-th level so the suite can run in parallel;
+-- the shards together cover all levels, and the checks that need no physics run in each of them.
+local shard_i, shard_n = tostring(rawget(_G, "SHARD") or ""):match("^(%d+)/(%d+)$")
+shard_i, shard_n = tonumber(shard_i) or 1, tonumber(shard_n) or 1
+
 local failures = {}
 local max_portals = 0
-local reps = {}
+local mine = {}
 for _, lvl in ipairs(levels.list) do
+	max_portals = math.max(max_portals, lvl.portals and #lvl.portals or 0)
+	if (lvl.index - 1) % shard_n == shard_i - 1 then mine[#mine + 1] = lvl end
+end
+assert(#mine > 0, "empty shard " .. shard_i .. "/" .. shard_n)
+local reps = {}
+for _, lvl in ipairs(mine) do
 	local rep = check.check(lvl, { vehicles = { "truck" } })
 	reps[#reps + 1] = { lvl = lvl, rep = rep }
 	for _, e in ipairs(rep.errors) do failures[#failures + 1] = lvl.id .. ": " .. e end
 	if rep.results.truck ~= "won" then failures[#failures + 1] = lvl.id .. ": truck does not reach point B" end
+	-- the coins lie on the road of the reference bridge (tools/gen/level_batch.lua)
+	local coins = rep.detail and rep.detail.truck and rep.detail.truck.coins or 0
+	if coins < #lvl.coins then failures[#failures + 1] = string.format("%s: only %d/%d coins on the way", lvl.id, coins, #lvl.coins) end
 	if rep.empty == "won" then failures[#failures + 1] = lvl.id .. ": level is passable without building" end
 	local declared = lvl.portals and #lvl.portals or 0
-	if declared > max_portals then max_portals = declared end
 	if declared > 0 and (rep.portals or 0) < declared then
 		failures[#failures + 1] = string.format("%s: reference solution used %d/%d portals", lvl.id, rep.portals or 0, declared)
 	end
@@ -50,10 +63,13 @@ end
 -- First ten levels are the FTUE corridor: roomy budget, low stress.
 -- They are the levels 90% of new players see before deciding to stay or leave.
 for i = 1, 10 do
-	local lvl, rep = reps[i].lvl, reps[i].rep
-	if lvl.id ~= string.format("1-%d", i) then
-		failures[#failures + 1] = "FTUE order: expected 1-" .. i .. ", got " .. lvl.id
+	if levels.list[i].id ~= string.format("1-%d", i) then
+		failures[#failures + 1] = "FTUE order: expected 1-" .. i .. ", got " .. levels.list[i].id
 	end
+end
+for _, r in ipairs(reps) do
+	local lvl, rep = r.lvl, r.rep
+	if lvl.index > 10 then break end
 	local ratio = rep.cost / lvl.budget
 	if ratio > 0.78 then
 		failures[#failures + 1] = string.format("%s: solution eats %.0f%% of the budget (target <= 78%%)", lvl.id, ratio * 100)

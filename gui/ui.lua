@@ -99,6 +99,19 @@ function M.text(parent, str, x, y, size, color, pivot)
 	return n
 end
 
+-- Popup over a dimmed backdrop that blocks input. Returns the backdrop (delete it to close) and the
+-- panel. The panel does not inherit the backdrop's alpha: only the backdrop is see-through.
+function M.modal(app, w, h, alpha)
+	local dim = M.box(app.root, "white", app.vw / 2, app.vh / 2, app.vw, app.vh, M.hex("#0B0E16", alpha or 0.65))
+	M.blocker(dim)
+	local panel = M.panel(dim, 0, 0, w, h, M.PANEL, 28)
+	gui.set_inherit_alpha(panel, false)
+	M.blocker(panel)
+	M.fade_in(dim, 0.15)
+	M.fade_in(panel, 0.15)
+	return dim, panel
+end
+
 -- Text that shrinks to fit `max_w` (virtual px); optional multi-line wrap with `lines`.
 function M.label(parent, str, x, y, size, color, max_w, lines, pivot)
 	local n = M.text(parent, str, x, y, size, color, pivot)

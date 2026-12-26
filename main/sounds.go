@@ -69,6 +69,11 @@ embedded_components {
   data: "sound: \"/assets/sounds/star.wav\"\nlooping: 0\ngroup: \"master\"\ngain: 1.0\n"
 }
 embedded_components {
+  id: "coin"
+  type: "sound"
+  data: "sound: \"/assets/sounds/coin.wav\"\nlooping: 0\ngroup: \"master\"\ngain: 1.0\n"
+}
+embedded_components {
   id: "splash"
   type: "sound"
   data: "sound: \"/assets/sounds/splash.wav\"\nlooping: 0\ngroup: \"master\"\ngain: 1.0\n"
